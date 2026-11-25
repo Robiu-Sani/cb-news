@@ -18,6 +18,9 @@ import {
   Sun,
   UserRound,
   Rss,
+  Trophy,
+  Factory,
+  CandlestickChart,
 } from "lucide-react";
 import { hasPermission, type Permission, type UserRole } from "@/lib/permissions";
 
@@ -30,6 +33,12 @@ const nav = [
   { label: "Activity", href: "/admin/activity", icon: BarChart3 },
   { label: "Settings", href: "/admin/settings", icon: Settings },
   { label: "External news", href: "/admin/external-news", icon: Rss, permission: "api.manage" as const },
+  { label: "Industry", href: "/admin/industry", icon: Factory, permission: "category.manage" as const },
+  { label: "Sports", href: "/admin/sports", icon: Trophy, permission: "market.manage" as const },
+  { label: "Gold prices", href: "/admin/gold", icon: CandlestickChart, permission: "market.manage" as const },
+  { label: "Exchange rates", href: "/admin/exchange-rates", icon: BarChart3, permission: "market.manage" as const },
+  { label: "Stock market", href: "/admin/stock-market", icon: BarChart3, permission: "market.manage" as const },
+  { label: "Market APIs", href: "/admin/market-apis", icon: Settings, permission: "market.manage" as const },
 ];
 
 export function AdminShell({

@@ -34,9 +34,7 @@ authentication, and media integrations validate their configuration when used.
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Server-side Cloudinary access; configure all three together. |
 | `NEWSDATA_API_KEY` | Optional NewsData.io integration. |
 | `YOUTUBE_API_KEY`, `YOUTUBE_CHANNEL_ID` | Optional YouTube Data API integration. |
-| `GOLD_PRICE_API_KEY` | Optional gold-price provider integration. |
-| `STOCK_MARKET_API_KEY` | Optional stock-market provider integration. |
-| `MARKET_API_KEY`, `MARKET_API_BASE_URL` | Optional market-data integration; configure together. |
+| `GOLD_PRICE_API_KEY`, `STOCK_MARKET_API_KEY`, `MARKET_API_KEY`, `MARKET_API_BASE_URL` | Legacy placeholders; not used by the current manual gold/FX/DSE/CSE modules. No public-feed provider is enabled without suitable redistribution rights. |
 | `CRON_SECRET` | Secret used to authorize scheduled-job requests. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST cache; configure together. |
 | `NEWS_CACHE_TTL_DAYS` | External article cache lifetime; 3–7 days (defaults to 5). |
@@ -88,6 +86,41 @@ six hours; the handler also enforces that minimum interval in MongoDB. MongoDB's
 TTL monitor removes expired external articles automatically, and the admin
 page can remove expired records immediately.
 
+## Industry, sports and financial information
+
+The public industrial-news section is `/industry`. Its categories are seeded
+under the `Industry` root and use the existing unlimited hierarchical category
+system. Editors can add nested or custom industry topics in `/admin/categories`
+and assign stories to those topics. Sports coverage is available at `/sports`.
+
+TheSportsDB is used only for source-reported schedules, results and scores.
+Its adapter stores provider IDs, source attribution and fetch timestamps,
+deduplicates events, retains score/status snapshots, and expires only its
+external event cache after seven days. The provider manager serializes syncs,
+enforces a 28-request per-minute ceiling and a conservative 1,200-request
+daily ceiling, and the cron job requests no more often than its configured
+15–240 minute interval. A live badge requires an explicit active status from
+TheSportsDB and a fetch no older than 15 minutes; the free provider's schedule
+is not presented as a dedicated live-score service. No team artwork is
+re-published. Manual schedules and results are attributed separately.
+
+The protected Sports admin module is `/admin/sports` (`market.manage`).
+`/api/cron/sports` accepts `GET` or `POST` with
+`Authorization: Bearer <CRON_SECRET>` for scheduled sync and expired-cache
+cleanup. Configure a scheduler to call it every 15–240 minutes. Manual sync,
+provider settings, cache cleanup and manual event entry are available in the
+dashboard.
+
+Gold prices, exchange rates, and DSE/CSE quotes use source-attributed,
+append-only manual or delayed records until a provider with suitable public
+redistribution rights is verified. Public pages never invent prices, scores or
+market status. Gold's per-gram amount is derived from the entered per-bhori
+price using 11.664 grams per bhori. `/markets` shows source, quote time and
+whether records are manual, delayed, cached or live. Historical records and
+DSE/CSE summaries are managed at `/admin/gold`,
+`/admin/exchange-rates`, and `/admin/stock-market`; provider availability is
+documented at `/admin/market-apis`.
+
 With `MONGODB_URI` configured, seed the initial Bengali categories with:
 
 ```bash
@@ -132,11 +165,12 @@ Use `SUPER_ADMIN_CLERK_IDS` only to bootstrap initial super-admin accounts.
 - `npx tsc --noEmit` — TypeScript check
 - `npm run test:models` — Mongoose model checks
 - `npm run test:external-news` — external news provider and pagination checks
+- `npm run test:sports` — sports provider normalization and schedule parsing
 - `npm run build` — production build
 
-External integrations are configuration-ready, not live data sources. Add
-provider-specific behavior alongside the feature that needs it, with validated
-inputs and explicit error handling.
+TheSportsDB is the only sports schedule provider currently enabled. Other
+market feeds remain unavailable until their data and redistribution terms are
+verified; use the protected manual/delayed entry workflow instead.
 
 ## Getting Started
 

@@ -19,7 +19,10 @@ export function PublicHeader({
     document.documentElement.classList.toggle("dark", next);
   }
 
-  const topCategories = categories.filter((item) => !item.parentCategory).slice(0, 12);
+  const topCategories = categories
+    .filter((item) => !item.parentCategory)
+    .filter((item) => item.slug !== "industry" && item.slug !== "sports")
+    .slice(0, 12);
 
   return (
     <header className="border-b bg-card">
@@ -46,6 +49,9 @@ export function PublicHeader({
       <nav className="overflow-x-auto border-t" aria-label="Primary navigation">
         <div className="mx-auto flex min-w-max max-w-[1180px] items-center gap-6 px-4 py-3 text-sm font-semibold sm:px-6">
           <Link className="text-primary" href="/">প্রচ্ছদ</Link>
+          <Link className="hover:text-primary" href="/industry">শিল্প</Link>
+          <Link className="hover:text-primary" href="/sports">খেলা</Link>
+          <Link className="hover:text-primary" href="/markets">বাজার</Link>
           {topCategories.map((category) => (
             <Link key={category.slug} className="hover:text-primary" href={`/category/${category.slug}`}>
               {category.nameBn}

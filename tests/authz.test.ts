@@ -44,6 +44,8 @@ test("least-privilege role permissions match the intended matrix", () => {
   assert.equal(hasPermission("advertiser", "advertisement.manage"), true);
   assert.equal(hasPermission("admin", "settings.manage"), true);
   assert.equal(hasPermission("admin", "user.manage"), false);
+  assert.equal(hasPermission("admin", "market.manage"), true);
+  assert.equal(hasPermission("editor", "market.manage"), false);
 });
 
 test("all role permission entries are known permissions", () => {

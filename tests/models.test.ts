@@ -23,6 +23,7 @@ const registeredModels = [
   models.ExternalNewsArticle,
   models.ExternalNewsProvider,
   models.MarketData,
+  models.MarketOverview,
   models.Menu,
   models.News,
   models.NewsCache,
@@ -31,6 +32,9 @@ const registeredModels = [
   models.PageContent,
   models.PushSubscription,
   models.Subscriber,
+  models.SportsMatch,
+  models.SportsMatchSnapshot,
+  models.SportsProviderState,
   models.User,
   models.UserSubmission,
   models.WebsiteSettings,
@@ -39,7 +43,7 @@ const registeredModels = [
 ];
 
 test("all requested models use Mongoose timestamps", () => {
-  assert.equal(registeredModels.length, 24);
+  assert.equal(registeredModels.length, 28);
   for (const registeredModel of registeredModels) {
     assert.equal(
       registeredModel.schema.options.timestamps,
@@ -47,6 +51,35 @@ test("all requested models use Mongoose timestamps", () => {
       `${registeredModel.modelName} must enable timestamps`,
     );
   }
+});
+
+test("market and sports records retain history and expire only provider cache", () => {
+  assert.ok(
+    models.MarketData.schema
+      .indexes()
+      .some(([keys]) => keys.kind === 1 && keys.symbol === 1),
+  );
+  assert.ok(
+    !models.MarketData.schema
+      .indexes()
+      .some(([, options]) => options.expireAfterSeconds !== undefined),
+  );
+  assert.ok(
+    models.SportsMatch.schema.indexes().some(
+      ([keys, options]) =>
+        keys.expiresAt === 1 &&
+        options.expireAfterSeconds === 0 &&
+        options.partialFilterExpression?.provider === "thesportsdb",
+    ),
+  );
+  assert.ok(
+    models.SportsMatch.schema.indexes().some(
+      ([keys, options]) =>
+        keys.provider === 1 &&
+        keys.providerEventId === 1 &&
+        options.unique === true,
+    ),
+  );
 });
 
 test("category and news references and unique indexes are declared", () => {
@@ -165,7 +198,7 @@ test("initial categories have unique seed keys and valid unlimited-tree parents"
 
   assert.equal(new Set(seedKeys).size, seedKeys.length);
   assert.equal(new Set(slugs).size, slugs.length);
-  assert.equal(rootKeys.size, 14);
+  assert.equal(rootKeys.size, 15);
   assert.ok(
     initialCategories
       .filter(({ parentSeedKey }) => parentSeedKey)

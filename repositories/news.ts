@@ -151,6 +151,38 @@ export async function listNewsByCategorySlug(slug: string, limit = 24) {
   return { category, items };
 }
 
+export async function listPublishedNewsInCategories(
+  categoryIds: Types.ObjectId[],
+  options: {
+    limit?: number;
+    featuredOnly?: boolean;
+    breakingOnly?: boolean;
+  } = {},
+) {
+  if (!categoryIds.length) return [];
+  await connectToDatabase();
+  const query = News.find({
+    status: "published",
+    deletedAt: null,
+    publishedAt: { $lte: new Date() },
+    $or: [
+      { category: { $in: categoryIds } },
+      { subCategory: { $in: categoryIds } },
+    ],
+    ...(options.featuredOnly ? { isFeatured: true } : {}),
+    ...(options.breakingOnly ? { isBreaking: true } : {}),
+  });
+
+  return query
+    .select("title titleBn slug description featuredImage author category subCategory tags publishedAt isBreaking isFeatured isTrending views")
+    .populate({ path: "author", select: "displayName username avatarUrl" })
+    .populate({ path: "category", select: "name nameBn slug" })
+    .sort({ publishedAt: -1, _id: -1 })
+    .limit(Math.min(options.limit ?? 24, 50))
+    .lean()
+    .exec();
+}
+
 export async function searchPublishedNews(queryText: string, limit = 24) {
   await connectToDatabase();
   const normalized = z.string().trim().max(120).parse(queryText);
