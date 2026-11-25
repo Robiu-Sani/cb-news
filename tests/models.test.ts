@@ -7,6 +7,8 @@ import * as models from "@/models";
 import { Category } from "@/models/category";
 import { News } from "@/models/news";
 import { NewsCache } from "@/models/news-cache";
+import { ExternalNewsArticle } from "@/models/external-news-article";
+import { ExternalNewsProvider } from "@/models/external-news-provider";
 import { createNewsSchema } from "@/validators/news";
 
 const registeredModels = [
@@ -18,6 +20,8 @@ const registeredModels = [
   models.Category,
   models.ContactMessage,
   models.FooterSettings,
+  models.ExternalNewsArticle,
+  models.ExternalNewsProvider,
   models.MarketData,
   models.Menu,
   models.News,
@@ -35,7 +39,7 @@ const registeredModels = [
 ];
 
 test("all requested models use Mongoose timestamps", () => {
-  assert.equal(registeredModels.length, 22);
+  assert.equal(registeredModels.length, 24);
   for (const registeredModel of registeredModels) {
     assert.equal(
       registeredModel.schema.options.timestamps,
@@ -81,6 +85,31 @@ test("external news is deduplicated and cache TTL cannot delete news", () => {
       .indexes()
       .some(([, options]) => options.expireAfterSeconds === 0),
   );
+  assert.ok(
+    ExternalNewsArticle.schema
+      .indexes()
+      .some(([keys, options]) => keys.normalizedUrlHash === 1 && options.unique === true),
+  );
+  assert.ok(
+    ExternalNewsArticle.schema
+      .indexes()
+      .some(
+        ([keys, options]) =>
+          keys.provider === 1 &&
+          keys.providerArticleId === 1 &&
+          options.unique === true,
+      ),
+  );
+  assert.ok(
+    ExternalNewsArticle.schema
+      .indexes()
+      .some(([keys, options]) => keys.expiresAt === 1 && options.expireAfterSeconds === 0),
+  );
+  assert.ok(
+    !News.schema.indexes().some(([, options]) => options.expireAfterSeconds !== undefined),
+  );
+  assert.equal(ExternalNewsProvider.schema.path("cacheTtlDays")?.options.min, 3);
+  assert.equal(ExternalNewsProvider.schema.path("cacheTtlDays")?.options.max, 7);
 });
 
 test("external News documents require provider identity for deduplication", async () => {

@@ -39,7 +39,7 @@ authentication, and media integrations validate their configuration when used.
 | `MARKET_API_KEY`, `MARKET_API_BASE_URL` | Optional market-data integration; configure together. |
 | `CRON_SECRET` | Secret used to authorize scheduled-job requests. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST cache; configure together. |
-| `NEWS_CACHE_TTL_DAYS`, `NEWS_FETCH_BATCH_SIZE` | Optional positive-integer cache and provider batch settings. |
+| `NEWS_CACHE_TTL_DAYS` | External article cache lifetime; 3–7 days (defaults to 5). |
 
 Next.js loads root `.env*` files automatically. Never commit `.env`, `.env.local`,
 or any other secret-bearing environment file. `.env.example` contains variable
@@ -53,8 +53,40 @@ advertising, settings, contact, video, provider cache, market, submission,
 subscriber, bookmark, notification, navigation, activity, and push-subscription
 collections. News and nested categories have stable references and indexes.
 Provider-imported news is tagged separately and deduplicated by provider name
-and external article ID. Only `NewsCache` has a TTL index; published news is
-never removed by cache expiration.
+and external article ID. External provider articles are stored separately and
+deduplicated by provider article ID and a normalized original-URL hash. Only
+external articles have an expiry index; published newsroom articles are never
+removed by external cache expiration.
+
+## External news
+
+The external news engine runs inside this Next.js application. NewsData.io
+requests use `NEWSDATA_API_KEY`, Bengali (`bn`), and Bangladesh (`bd`), with a
+fixed batch size of ten. Its default daily credit budget is 200; the provider
+manager conservatively reserves ten credits for a request, records returned
+article credits on success, and retains the full reservation on errors. Daily
+requests and credits are persisted in MongoDB. Google News is consumed only
+through its Bengali Bangladesh RSS feed and does not use a provider credit
+budget.
+
+Provider cursors, settings, quotas, and request locks are shared through
+MongoDB, so concurrent admin/cron/on-demand fetches cannot duplicate a batch.
+Public pages read cached records only. An explicit "more stories" request may
+fill an exhausted cache, with the same shared six-hour cooldown, lock, and
+quota guard used by the scheduled route; it does not fetch for each visitor.
+The feed uses a stable randomized cursor, prioritizes newer stories, and
+preserves filters across pagination.
+External stories link directly to the publisher and display attribution plus
+short provider summaries; full article text and article images are not stored.
+
+The protected admin page is `/admin/external-news` and requires the existing
+`api.manage` permission. It supports provider toggles, quota/TTL settings,
+manual refresh, next-page fetches, status, and expired-cache cleanup. The
+Next.js Route Handler at `/api/cron/external-news` accepts `GET` or `POST` with
+`Authorization: Bearer <CRON_SECRET>`. Schedule it no more often than every
+six hours; the handler also enforces that minimum interval in MongoDB. MongoDB's
+TTL monitor removes expired external articles automatically, and the admin
+page can remove expired records immediately.
 
 With `MONGODB_URI` configured, seed the initial Bengali categories with:
 
@@ -65,6 +97,8 @@ npm run db:seed:categories
 The seed is safe to rerun and does not overwrite existing category edits.
 `npm run test:models` checks model registrations, references, indexes, news
 source validation, and category seed consistency without connecting to MongoDB.
+`npm run test:external-news` covers provider normalization and pagination,
+quota limits, and stable feed ordering without connecting to MongoDB.
 
 ## Project structure
 
@@ -97,6 +131,7 @@ Use `SUPER_ADMIN_CLERK_IDS` only to bootstrap initial super-admin accounts.
 - `npm run lint` — ESLint
 - `npx tsc --noEmit` — TypeScript check
 - `npm run test:models` — Mongoose model checks
+- `npm run test:external-news` — external news provider and pagination checks
 - `npm run build` — production build
 
 External integrations are configuration-ready, not live data sources. Add

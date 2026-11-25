@@ -9,6 +9,7 @@ export interface ApiUsageFields {
   endpoint: string;
   periodStart: Date;
   requests: number;
+  credits: number;
   successes: number;
   failures: number;
   lastRequestedAt?: Date;
@@ -22,6 +23,7 @@ const apiUsageSchema = new Schema<ApiUsageFields>(
     endpoint: { type: String, required: true, trim: true, maxlength: 300 },
     periodStart: { type: Date, required: true },
     requests: { type: Number, min: 0, default: 0, required: true },
+    credits: { type: Number, min: 0, default: 0, required: true },
     successes: { type: Number, min: 0, default: 0, required: true },
     failures: { type: Number, min: 0, default: 0, required: true },
     lastRequestedAt: { type: Date },

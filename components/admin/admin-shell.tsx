@@ -17,7 +17,9 @@ import {
   Moon,
   Sun,
   UserRound,
+  Rss,
 } from "lucide-react";
+import { hasPermission, type Permission, type UserRole } from "@/lib/permissions";
 
 const nav = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
@@ -27,6 +29,7 @@ const nav = [
   { label: "Videos", href: "/admin/videos", icon: Video },
   { label: "Activity", href: "/admin/activity", icon: BarChart3 },
   { label: "Settings", href: "/admin/settings", icon: Settings },
+  { label: "External news", href: "/admin/external-news", icon: Rss, permission: "api.manage" as const },
 ];
 
 export function AdminShell({
@@ -56,7 +59,7 @@ export function AdminShell({
           <button className="lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation" type="button"><X size={18} /></button>
         </div>
         <nav className="p-3">
-          {nav.map(({ label, href, icon: Icon }) => {
+          {nav.filter((item) => !item.permission || hasPermission(role as UserRole, item.permission as Permission)).map(({ label, href, icon: Icon }) => {
             const active = pathname === href || (href !== "/admin" && pathname.startsWith(href));
             return (
               <Link key={href} href={href} onClick={() => setOpen(false)} className={`mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>

@@ -1,6 +1,8 @@
 import { NewsCard } from "@/components/public/news-card";
+import { ExternalNewsSection } from "@/components/public/external-news-section";
 import { SectionHeading } from "@/components/public/section-heading";
 import { listVisibleCategories } from "@/repositories/categories";
+import { listExternalNewsPage } from "@/repositories/external-news";
 import { listNewsFlags, listPublishedNewsPage } from "@/repositories/news";
 import { connection } from "next/server";
 
@@ -11,6 +13,13 @@ export default async function HomePage() {
   let latest: Awaited<ReturnType<typeof listPublishedNewsPage>> | null = null;
   let trending: Awaited<ReturnType<typeof listNewsFlags>> = [];
   let categories: Awaited<ReturnType<typeof listVisibleCategories>> = [];
+  let externalNews: Awaited<ReturnType<typeof listExternalNewsPage>> = {
+    items: [],
+    nextCursor: null,
+    hasMore: false,
+    limit: 8,
+    providers: [],
+  };
 
   try {
     [latest, trending, categories] = await Promise.all([
@@ -20,6 +29,12 @@ export default async function HomePage() {
     ]);
   } catch (error) {
     console.error("[public] Unable to load homepage", error);
+  }
+
+  try {
+    externalNews = await listExternalNewsPage({ limit: 8 });
+  } catch (error) {
+    console.error("[public] Unable to load cached external news", error);
   }
 
   const lead = latest?.items[0];
@@ -86,6 +101,10 @@ export default async function HomePage() {
           </div>
         </section>
       )}
+      <ExternalNewsSection
+        initialCursor={externalNews.nextCursor}
+        initialItems={externalNews.items}
+      />
     </main>
   );
 }

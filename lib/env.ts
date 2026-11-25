@@ -12,9 +12,9 @@ const optionalUrl = z.preprocess(
   z.url().optional(),
 );
 
-const optionalPositiveInteger = z.preprocess(
+const optionalCacheTtlDays = z.preprocess(
   (value) => (value === "" || value === undefined ? undefined : Number(value)),
-  z.number().int().positive().optional(),
+  z.number().int().min(3).max(7).optional(),
 );
 
 const serverEnvironmentSchema = z
@@ -39,8 +39,7 @@ const serverEnvironmentSchema = z
     CRON_SECRET: optionalString,
     UPSTASH_REDIS_REST_URL: optionalUrl,
     UPSTASH_REDIS_REST_TOKEN: optionalString,
-    NEWS_CACHE_TTL_DAYS: optionalPositiveInteger,
-    NEWS_FETCH_BATCH_SIZE: optionalPositiveInteger,
+    NEWS_CACHE_TTL_DAYS: optionalCacheTtlDays,
   })
   .superRefine((env, context) => {
     const requireTogether = (names: (keyof typeof env)[]) => {

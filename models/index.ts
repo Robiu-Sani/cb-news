@@ -8,6 +8,8 @@ export { Bookmark } from "@/models/bookmark";
 export { Category } from "@/models/category";
 export { ContactMessage } from "@/models/contact-message";
 export { FooterSettings } from "@/models/footer-settings";
+export { ExternalNewsArticle } from "@/models/external-news-article";
+export { ExternalNewsProvider } from "@/models/external-news-provider";
 export { MarketData } from "@/models/market-data";
 export { Menu } from "@/models/menu";
 export { News } from "@/models/news";
