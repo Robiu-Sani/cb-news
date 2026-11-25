@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { ApiError } from "@/lib/api-error";
 import { requirePermission } from "@/lib/clerk";
+import { AdminShell } from "@/components/admin/admin-shell";
 
 export const instant = false;
 
@@ -10,8 +11,9 @@ export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   await connection();
+  let dbUser;
   try {
-    await requirePermission("dashboard.access");
+    ({ dbUser } = await requirePermission("dashboard.access"));
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       redirect("/admin/login");
@@ -19,5 +21,9 @@ export default async function DashboardLayout({
     throw error;
   }
 
-  return <>{children}</>;
+  return (
+    <AdminShell displayName={dbUser.displayName} role={dbUser.role}>
+      {children}
+    </AdminShell>
+  );
 }
