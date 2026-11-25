@@ -13,7 +13,8 @@ server or admin application.
 ## Local setup
 
 1. Install dependencies with `npm install`.
-2. Add credentials for the services you intend to use to the root `.env` file.
+2. Copy `.env.example` to `.env.local` and add credentials for the services you
+   intend to use.
 3. Start the development server with `npm run dev`.
 4. Open [http://localhost:3000](http://localhost:3000).
 
@@ -40,9 +41,10 @@ authentication, and media integrations validate their configuration when used.
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST cache; configure together. |
 | `NEWS_CACHE_TTL_DAYS`, `NEWS_FETCH_BATCH_SIZE` | Optional positive-integer cache and provider batch settings. |
 
-Next.js loads the root `.env` file automatically. Never commit `.env`, `.env.local`,
-or any other secret-bearing environment file. Only `NEXT_PUBLIC_` variables are
-intended for browser access; all service credentials remain server-side.
+Next.js loads root `.env*` files automatically. Never commit `.env`, `.env.local`,
+or any other secret-bearing environment file. `.env.example` contains variable
+names and safe defaults only. Only `NEXT_PUBLIC_` variables are intended for
+browser access; all service credentials remain server-side.
 
 ## Database layer
 
