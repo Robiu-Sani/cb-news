@@ -10,6 +10,18 @@ import {
 const maximumImageSize = 5 * 1024 * 1024;
 const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  const expectedHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (!origin || !expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function verifyImageSignature(bytes: Buffer, mimeType: string): boolean {
   if (mimeType === "image/jpeg") {
     return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
@@ -30,6 +42,9 @@ function verifyImageSignature(bytes: Buffer, mimeType: string): boolean {
 export async function POST(request: Request) {
   await connection();
   try {
+    if (!isSameOrigin(request)) {
+      throw new ApiError("Uploads must be submitted from this site.", 403);
+    }
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
     if (declaredLength > maximumImageSize + 256 * 1024) {
       throw new ApiError("Image size must be no more than 5 MB.", 400);

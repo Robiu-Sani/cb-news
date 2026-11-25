@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { Types } from "mongoose";
 import { z } from "zod";
 
@@ -9,6 +11,14 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { sanitizeUserSubmittedHtml } from "@/lib/sanitize-html";
 import { hasPermission, type UserRole } from "@/lib/permissions";
 import { notifySubmissionRoles } from "@/lib/submissions/notifications";
+import {
+  createCorrectionToken,
+  hashCorrectionToken,
+} from "@/lib/submissions/correction-token";
+import {
+  consumeSubmissionRateLimit,
+  getClientAddress,
+} from "@/lib/submissions/rate-limit";
 import {
   canPublishSubmission,
   canTransitionSubmission,
@@ -29,7 +39,7 @@ async function transitionSubmission(
   id: string,
   nextStatus: UserSubmissionStatus,
   noteValue: unknown,
-) {
+): Promise<string | undefined> {
   const { dbUser } = await requirePermission("news.approve");
   const submissionId = new Types.ObjectId(objectIdSchema.parse(id));
   const note = noteSchema.parse(noteValue);
@@ -65,6 +75,11 @@ async function transitionSubmission(
     }
   }
 
+  const correctionToken =
+    nextStatus === "needs-correction" ? createCorrectionToken() : undefined;
+  const correctionUrl = correctionToken
+    ? `/submit-news/correct?token=${correctionToken}`
+    : undefined;
   const updated = await UserSubmission.findOneAndUpdate(
     { _id: submissionId, status: submission.status },
     {
@@ -73,6 +88,14 @@ async function transitionSubmission(
         reviewer: dbUser._id,
         reviewerNotes: note,
         reviewedAt: new Date(),
+        ...(correctionToken
+          ? {
+              correctionTokenHash: hashCorrectionToken(correctionToken),
+              correctionTokenExpiresAt: new Date(
+                Date.now() + 14 * 24 * 60 * 60 * 1000,
+              ),
+            }
+          : {}),
       },
       $push: {
         moderationHistory: {
@@ -82,6 +105,9 @@ async function transitionSubmission(
           createdAt: new Date(),
         },
       },
+      ...(correctionToken
+        ? {}
+        : { $unset: { correctionTokenHash: 1, correctionTokenExpiresAt: 1 } }),
     },
     { new: true, runValidators: true },
   ).exec();
@@ -102,7 +128,17 @@ async function transitionSubmission(
       `"${submission.title}" is ready for editorial review.`,
     );
   }
+  if (correctionToken && correctionUrl) {
+    await notifySubmissionRoles(
+      ["moderator", "admin", "super-admin"],
+      submissionId,
+      "Correction requested",
+      `"${submission.title}" — send this secure correction link to ${submission.submitterEmail}: ${correctionUrl}`,
+      correctionUrl,
+    );
+  }
   revalidateSubmissionPages();
+  return correctionToken;
 }
 
 export async function startSubmissionReview(id: string, formData: FormData) {
@@ -110,19 +146,19 @@ export async function startSubmissionReview(id: string, formData: FormData) {
   if (!["moderator", "admin", "super-admin"].includes(dbUser.role)) {
     throw new Error("Only moderators may begin a review.");
   }
-  return transitionSubmission(id, "reviewing", formData.get("note"));
+  await transitionSubmission(id, "reviewing", formData.get("note"));
 }
 
 export async function approveSubmission(id: string, formData: FormData) {
-  return transitionSubmission(id, "approved", formData.get("note"));
+  await transitionSubmission(id, "approved", formData.get("note"));
 }
 
 export async function rejectSubmission(id: string, formData: FormData) {
-  return transitionSubmission(id, "rejected", formData.get("note"));
+  await transitionSubmission(id, "rejected", formData.get("note"));
 }
 
 export async function requestSubmissionCorrection(id: string, formData: FormData) {
-  return transitionSubmission(id, "needs-correction", formData.get("note"));
+  await transitionSubmission(id, "needs-correction", formData.get("note"));
 }
 
 export async function updateApprovedSubmission(id: string, formData: FormData) {
@@ -304,6 +340,87 @@ export async function updateSubmissionWorkflowSettings(formData: FormData) {
     { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateSubmissionPages();
+}
+
+export async function resubmitCorrectedNews(formData: FormData) {
+  const token = z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .parse(formData.get("token"));
+  const input = z
+    .object({
+      title: z.string().trim().min(5).max(220),
+      description: z.string().trim().min(20).max(600),
+      content: z.string().trim().min(50).max(50000),
+    })
+    .parse({
+      title: formData.get("title"),
+      description: formData.get("description"),
+      content: formData.get("content"),
+    });
+  await connectToDatabase();
+  const requestHeaders = await headers();
+  const address = getClientAddress(requestHeaders);
+  await consumeSubmissionRateLimit({
+    scope: "submission-correction-ip",
+    value: address,
+    maximum: 5,
+    windowMs: 60 * 60 * 1000,
+  });
+  const tokenHash = hashCorrectionToken(token);
+  await consumeSubmissionRateLimit({
+    scope: "submission-correction-token",
+    value: tokenHash,
+    maximum: 5,
+    windowMs: 60 * 60 * 1000,
+  });
+
+  const now = new Date();
+  const submission = await UserSubmission.findOneAndUpdate(
+    {
+      status: "needs-correction",
+      correctionTokenHash: tokenHash,
+      correctionTokenExpiresAt: { $gt: now },
+      deletedAt: null,
+    },
+    {
+      $set: {
+        ...input,
+        content: sanitizeUserSubmittedHtml(input.content),
+        status: "pending",
+        reviewerNotes: "",
+      },
+      $unset: {
+        correctionTokenHash: 1,
+        correctionTokenExpiresAt: 1,
+      },
+      $push: {
+        moderationHistory: {
+          status: "pending",
+          note: "Reporter submitted requested corrections.",
+          createdAt: now,
+        },
+      },
+    },
+    { new: true, runValidators: true },
+  ).exec();
+  if (!submission) {
+    throw new Error("This correction link is invalid, expired, or already used.");
+  }
+  await ActivityLog.create({
+    action: "submission.correction",
+    entityType: "UserSubmission",
+    entityId: submission._id,
+    summary: `Reporter resubmitted corrected news "${submission.title}".`,
+  });
+  await notifySubmissionRoles(
+    ["moderator", "admin", "super-admin"],
+    submission._id,
+    "Corrected submission received",
+    `"${submission.title}" has been updated and is ready for another review.`,
+  );
+  revalidateSubmissionPages();
+  redirect("/submit-news?corrected=1");
 }
 
 function revalidateSubmissionPages() {

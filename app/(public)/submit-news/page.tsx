@@ -13,7 +13,7 @@ export const instant = false;
 export default async function SubmitNewsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ submitted?: string }>;
+  searchParams?: Promise<{ submitted?: string; corrected?: string }>;
 }) {
   await connection();
   let categories: Array<{
@@ -42,7 +42,9 @@ export default async function SubmitNewsPage({
   } catch (error) {
     console.error("[submission] Unable to load news categories", error);
   }
-  const submitted = (await searchParams)?.submitted === "1";
+  const params = await searchParams;
+  const submitted = params?.submitted === "1";
+  const corrected = params?.corrected === "1";
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
@@ -54,6 +56,11 @@ export default async function SubmitNewsPage({
       {submitted ? (
         <p className="mt-5 rounded-lg border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
           আপনার সংবাদ জমা হয়েছে। সম্পাদকীয় দল যাচাই করার পর প্রয়োজনীয় ব্যবস্থা নেবে।
+        </p>
+      ) : null}
+      {corrected ? (
+        <p className="mt-5 rounded-lg border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
+          সংশোধিত সংবাদ পুনরায় জমা হয়েছে এবং সম্পাদকীয় পর্যালোচনার জন্য অপেক্ষমাণ।
         </p>
       ) : null}
       {categories.length ? (

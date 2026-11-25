@@ -143,7 +143,9 @@ Reporter → Moderator → Editor → Published: moderators can review, request
 corrections, reject, or approve; editors can revise approved drafts and
 explicitly publish. A super-admin can adjust stage requirements. Every status
 change and editorial edit is appended to moderation history and logged. Public
-submitters receive an on-page receipt; no outbound email provider is configured.
+submitters receive an on-page receipt. Correction requests create a one-use,
+14-day correction link in the moderator inbox; moderators can relay it to the
+reporter. No outbound email provider is configured.
 
 Gold prices, exchange rates, and DSE/CSE quotes use source-attributed,
 append-only manual or delayed records until a provider with suitable public

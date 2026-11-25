@@ -12,6 +12,7 @@ import {
 import { requirePermission } from "@/lib/clerk";
 import { connectToDatabase } from "@/lib/mongodb";
 import { hasPermission, type UserRole } from "@/lib/permissions";
+import { canPublishSubmission } from "@/lib/submissions/workflow";
 import { Category } from "@/models/category";
 import { SubmissionWorkflowSettings } from "@/models/submission-workflow-settings";
 import { UserSubmission, type UserSubmissionStatus } from "@/models/user-submission";
@@ -65,7 +66,10 @@ export default async function AdminSubmissionsPage({
       .lean()
       .exec(),
   ]);
-  const canPublish = hasPermission(dbUser.role as UserRole, "news.publish");
+  const canPublish = hasPermission(
+    dbUser.role as UserRole,
+    settings?.requireEditorApproval === false ? "news.approve" : "news.publish",
+  );
 
   return (
     <section className="mx-auto w-full max-w-6xl">
@@ -253,7 +257,10 @@ export default async function AdminSubmissionsPage({
                   </>
                 ) : null}
                 {canPublish &&
-                ["approved", "accepted", "pending", "reviewing"].includes(submission.status) ? (
+                canPublishSubmission(
+                  submission.status,
+                  settings?.requireModeratorApproval ?? true,
+                ) ? (
                   <ActionForm
                     action={publishSubmission.bind(null, submission._id.toString())}
                     button="Publish"

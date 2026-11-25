@@ -1,8 +1,6 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { Types } from "mongoose";
-import { z } from "zod";
 
 import { connectToDatabase } from "@/lib/mongodb";
 import { getServerEnv } from "@/lib/env";
@@ -12,47 +10,14 @@ import {
   getClientAddress,
 } from "@/lib/submissions/rate-limit";
 import { notifySubmissionRoles } from "@/lib/submissions/notifications";
+import { publicSubmissionSchema } from "@/lib/submissions/validation";
 import { headers } from "next/headers";
 import { ActivityLog } from "@/models/activity-log";
 import { Category } from "@/models/category";
 import { UserSubmission } from "@/models/user-submission";
 
-const optionalText = (maximumLength: number) =>
-  z.preprocess(
-    (value) => (value === "" || value === null ? undefined : value),
-    z.string().trim().max(maximumLength).optional(),
-  );
-
-const optionalHttpUrl = z.preprocess(
-  (value) => (value === "" || value === null ? undefined : value),
-  z
-    .url()
-    .refine((value) => ["http:", "https:"].includes(new URL(value).protocol))
-    .optional(),
-);
-
-const submissionSchema = z.object({
-  title: z.string().trim().min(5).max(220),
-  description: z.string().trim().min(20).max(600),
-  content: z.string().trim().min(50).max(50000),
-  submitterName: z.string().trim().min(2).max(120),
-  submitterEmail: z.email().max(254).trim().toLowerCase(),
-  submitterPhone: optionalText(40),
-  category: z.string().refine(Types.ObjectId.isValid),
-  subCategory: z.preprocess(
-    (value) => (value === "" || value === null ? undefined : value),
-    z.string().refine(Types.ObjectId.isValid).optional(),
-  ),
-  location: optionalText(160),
-  featuredImage: optionalHttpUrl,
-  supportingImages: z.array(optionalHttpUrl).max(4).optional(),
-  originalUrl: optionalHttpUrl,
-  additionalInfo: optionalText(10000),
-  honeypot: z.string().max(0),
-});
-
 export async function submitUserNews(formData: FormData) {
-  const parsed = submissionSchema.parse({
+  const parsed = publicSubmissionSchema.parse({
     title: formData.get("title"),
     description: formData.get("description"),
     content: formData.get("content"),

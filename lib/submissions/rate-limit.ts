@@ -7,7 +7,12 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { SubmissionRateLimit } from "@/models/submission-rate-limit";
 
 export function getClientAddress(requestHeaders: Headers): string {
-  const forwarded = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = requestHeaders
+    .get("x-forwarded-for")
+    ?.split(",")
+    .map((address) => address.trim())
+    .filter(Boolean)
+    .at(-1);
   return (
     requestHeaders.get("cf-connecting-ip") ??
     requestHeaders.get("x-real-ip") ??
@@ -63,6 +68,19 @@ export async function consumeSubmissionRateLimit(options: {
     .lean()
     .exec();
   if (current && current.windowStartedAt > cutoff) {
+    if (current.count >= options.maximum) {
+      throw new ApiError("Submission rate limit exceeded. Please try again later.", 429);
+    }
+    const retried = await SubmissionRateLimit.findOneAndUpdate(
+      {
+        key,
+        windowStartedAt: { $gt: cutoff },
+        count: { $lt: options.maximum },
+      },
+      { $inc: { count: 1 } },
+      { new: true },
+    ).exec();
+    if (retried) return;
     throw new ApiError("Submission rate limit exceeded. Please try again later.", 429);
   }
 

@@ -3,7 +3,7 @@ import type { UserSubmissionStatus } from "@/models/user-submission";
 const transitions: Record<UserSubmissionStatus, UserSubmissionStatus[]> = {
   pending: ["reviewing", "approved", "rejected", "needs-correction"],
   reviewing: ["approved", "rejected", "needs-correction"],
-  "needs-correction": ["reviewing", "rejected"],
+  "needs-correction": ["pending", "reviewing", "rejected"],
   approved: [],
   accepted: [],
   rejected: [],

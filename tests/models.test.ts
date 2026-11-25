@@ -74,6 +74,12 @@ test("YouTube and submission models declare their uniqueness and expiry safeguar
   );
   assert.equal(models.UserSubmission.schema.path("category")?.options.required, true);
   assert.equal(models.UserSubmission.schema.path("moderationHistory")?.instance, "Array");
+  assert.equal(models.UserSubmission.schema.path("correctionTokenHash")?.options.select, false);
+  assert.ok(
+    models.UserSubmission.schema.indexes().some(
+      ([keys, options]) => keys.correctionTokenHash === 1 && options.sparse === true,
+    ),
+  );
 });
 
 test("market and sports records retain history and expire only provider cache", () => {

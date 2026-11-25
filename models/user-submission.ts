@@ -39,6 +39,8 @@ export interface UserSubmissionFields {
   status: UserSubmissionStatus;
   reviewer?: Types.ObjectId;
   reviewerNotes?: string;
+  correctionTokenHash?: string;
+  correctionTokenExpiresAt?: Date;
   moderationHistory: SubmissionModerationEntry[];
   createdNews?: Types.ObjectId;
   reviewedAt?: Date;
@@ -117,6 +119,8 @@ const userSubmissionSchema = new Schema<UserSubmissionFields>(
     },
     reviewer: { type: Schema.Types.ObjectId, ref: "User" },
     reviewerNotes: { type: String, trim: true, maxlength: 3000 },
+    correctionTokenHash: { type: String, select: false },
+    correctionTokenExpiresAt: { type: Date },
     moderationHistory: { type: [moderationEntrySchema], default: [] },
     createdNews: { type: Schema.Types.ObjectId, ref: "News" },
     reviewedAt: { type: Date },
@@ -129,6 +133,7 @@ userSubmissionSchema.index({ status: 1, createdAt: -1 });
 userSubmissionSchema.index({ submitterEmail: 1, createdAt: -1 });
 userSubmissionSchema.index({ category: 1, status: 1, createdAt: -1 });
 userSubmissionSchema.index({ createdNews: 1 }, { sparse: true });
+userSubmissionSchema.index({ correctionTokenHash: 1 }, { sparse: true });
 
 export const UserSubmission = defineModel<UserSubmissionFields>(
   "UserSubmission",
