@@ -12,6 +12,11 @@ const optionalUrl = z.preprocess(
   z.url().optional(),
 );
 
+const optionalPositiveInteger = z.preprocess(
+  (value) => (value === "" || value === undefined ? undefined : Number(value)),
+  z.number().int().positive().optional(),
+);
+
 const serverEnvironmentSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -23,11 +28,16 @@ const serverEnvironmentSchema = z
     CLOUDINARY_API_SECRET: optionalString,
     NEWSDATA_API_KEY: optionalString,
     YOUTUBE_API_KEY: optionalString,
+    YOUTUBE_CHANNEL_ID: optionalString,
+    GOLD_PRICE_API_KEY: optionalString,
+    STOCK_MARKET_API_KEY: optionalString,
     MARKET_API_KEY: optionalString,
     MARKET_API_BASE_URL: optionalUrl,
     CRON_SECRET: optionalString,
     UPSTASH_REDIS_REST_URL: optionalUrl,
     UPSTASH_REDIS_REST_TOKEN: optionalString,
+    NEWS_CACHE_TTL_DAYS: optionalPositiveInteger,
+    NEWS_FETCH_BATCH_SIZE: optionalPositiveInteger,
   })
   .superRefine((env, context) => {
     const requireTogether = (names: (keyof typeof env)[]) => {

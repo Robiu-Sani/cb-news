@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Types } from "mongoose";
+
+import { initialCategories } from "@/constants/initial-categories";
+import * as models from "@/models";
+import { Category } from "@/models/category";
+import { News } from "@/models/news";
+import { NewsCache } from "@/models/news-cache";
+import { createNewsSchema } from "@/validators/news";
+
+const registeredModels = [
+  models.ActivityLog,
+  models.Advertisement,
+  models.Advertiser,
+  models.ApiUsage,
+  models.Bookmark,
+  models.Category,
+  models.ContactMessage,
+  models.FooterSettings,
+  models.MarketData,
+  models.Menu,
+  models.News,
+  models.NewsCache,
+  models.NewsSource,
+  models.Notification,
+  models.PageContent,
+  models.PushSubscription,
+  models.Subscriber,
+  models.User,
+  models.UserSubmission,
+  models.WebsiteSettings,
+  models.YouTubeChannel,
+  models.YouTubeVideo,
+];
+
+test("all requested models use Mongoose timestamps", () => {
+  assert.equal(registeredModels.length, 22);
+  for (const registeredModel of registeredModels) {
+    assert.equal(
+      registeredModel.schema.options.timestamps,
+      true,
+      `${registeredModel.modelName} must enable timestamps`,
+    );
+  }
+});
+
+test("category and news references and unique indexes are declared", () => {
+  assert.equal(Category.schema.path("parentCategory")?.options.ref, "Category");
+  assert.equal(News.schema.path("category")?.options.ref, "Category");
+  assert.equal(News.schema.path("author")?.options.ref, "User");
+  assert.ok(
+    Category.schema
+      .indexes()
+      .some(([keys, options]) => keys.slug === 1 && options.unique === true),
+  );
+  assert.ok(
+    News.schema
+      .indexes()
+      .some(([keys, options]) => keys.slug === 1 && options.unique === true),
+  );
+});
+
+test("external news is deduplicated and cache TTL cannot delete news", () => {
+  assert.ok(
+    News.schema.indexes().some(
+      ([keys, options]) =>
+        keys.sourceName === 1 &&
+        keys.externalArticleId === 1 &&
+        options.unique === true &&
+        options.partialFilterExpression?.sourceType === "external",
+    ),
+  );
+  assert.ok(
+    !News.schema
+      .indexes()
+      .some(([, options]) => options.expireAfterSeconds !== undefined),
+  );
+  assert.ok(
+    NewsCache.schema
+      .indexes()
+      .some(([, options]) => options.expireAfterSeconds === 0),
+  );
+});
+
+test("external News documents require provider identity for deduplication", async () => {
+  const document = new News({
+    title: "Imported story",
+    slug: "imported-story",
+    description: "An imported news story.",
+    content: "Story body",
+    author: new Types.ObjectId(),
+    category: new Types.ObjectId(),
+    sourceType: "external",
+  });
+
+  await assert.rejects(document.validate());
+});
+
+test("news input validation keeps original and imported sources distinct", () => {
+  const original = {
+    title: "Original story",
+    slug: "original-story",
+    description: "An original story.",
+    content: "Story body",
+    category: new Types.ObjectId().toString(),
+    sourceType: "original",
+  };
+  assert.equal(createNewsSchema.safeParse(original).success, true);
+  assert.equal(
+    createNewsSchema.safeParse({
+      ...original,
+      sourceName: "newsdata",
+    }).success,
+    false,
+  );
+  assert.equal(
+    createNewsSchema.safeParse({
+      ...original,
+      sourceType: "external",
+      sourceName: "newsdata",
+      externalArticleId: "provider-article-1",
+    }).success,
+    true,
+  );
+});
+
+test("initial categories have unique seed keys and valid unlimited-tree parents", () => {
+  const seedKeys = initialCategories.map(({ seedKey }) => seedKey);
+  const slugs = initialCategories.map(({ slug }) => slug);
+  const rootKeys = new Set(
+    initialCategories
+      .filter(({ parentSeedKey }) => !parentSeedKey)
+      .map(({ seedKey }) => seedKey),
+  );
+
+  assert.equal(new Set(seedKeys).size, seedKeys.length);
+  assert.equal(new Set(slugs).size, slugs.length);
+  assert.equal(rootKeys.size, 14);
+  assert.ok(
+    initialCategories
+      .filter(({ parentSeedKey }) => parentSeedKey)
+      .every(({ parentSeedKey }) => rootKeys.has(parentSeedKey!)),
+  );
+});

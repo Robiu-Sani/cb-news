@@ -25,25 +25,53 @@ authentication, and media integrations validate their configuration when used.
 | Variables | Purpose |
 | --- | --- |
 | `NEXT_PUBLIC_APP_URL` | Public canonical application URL (defaults to localhost). |
+| `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_SHORT_NAME`, `NEXT_PUBLIC_APP_LOGO` | Optional public branding values. |
 | `MONGODB_URI` | MongoDB connection string. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk authentication; configure both together. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Server-side Cloudinary access; configure all three together. |
 | `NEWSDATA_API_KEY` | Optional NewsData.io integration. |
-| `YOUTUBE_API_KEY` | Optional YouTube Data API integration. |
+| `YOUTUBE_API_KEY`, `YOUTUBE_CHANNEL_ID` | Optional YouTube Data API integration. |
+| `GOLD_PRICE_API_KEY` | Optional gold-price provider integration. |
+| `STOCK_MARKET_API_KEY` | Optional stock-market provider integration. |
 | `MARKET_API_KEY`, `MARKET_API_BASE_URL` | Optional market-data integration; configure together. |
 | `CRON_SECRET` | Secret used to authorize scheduled-job requests. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST cache; configure together. |
+| `NEWS_CACHE_TTL_DAYS`, `NEWS_FETCH_BATCH_SIZE` | Optional positive-integer cache and provider batch settings. |
 
 Next.js loads the root `.env` file automatically. Never commit `.env`, `.env.local`,
 or any other secret-bearing environment file. Only `NEXT_PUBLIC_` variables are
 intended for browser access; all service credentials remain server-side.
+
+## Database layer
+
+The server-only Mongoose models include the newsroom, account, category,
+advertising, settings, contact, video, provider cache, market, submission,
+subscriber, bookmark, notification, navigation, activity, and push-subscription
+collections. News and nested categories have stable references and indexes.
+Provider-imported news is tagged separately and deduplicated by provider name
+and external article ID. Only `NewsCache` has a TTL index; published news is
+never removed by cache expiration.
+
+With `MONGODB_URI` configured, seed the initial Bengali categories with:
+
+```bash
+npm run db:seed:categories
+```
+
+The seed is safe to rerun and does not overwrite existing category edits.
+`npm run test:models` checks model registrations, references, indexes, news
+source validation, and category seed consistency without connecting to MongoDB.
 
 ## Project structure
 
 ```text
 app/                  App Router pages, layouts, and route handlers
 components/ui/        Reusable UI primitives and shadcn/ui-compatible components
-models/               Mongoose schemas and model exports
+models/               Server-only Mongoose schemas and model exports
+repositories/         Validated, minimal database read methods
+constants/             Initial category seed data
+scripts/               Database seed commands
+tests/                 Mongoose schema tests
 lib/                  Server integrations, environment validation, and utilities
 providers/            Client-side application providers
 validators/           Shared Zod schemas
@@ -59,6 +87,7 @@ behind server-only modules.
 
 - `npm run lint` — ESLint
 - `npx tsc --noEmit` — TypeScript check
+- `npm run test:models` — Mongoose model checks
 - `npm run build` — production build
 
 External integrations are configuration-ready, not live data sources. Add

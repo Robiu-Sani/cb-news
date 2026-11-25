@@ -16,7 +16,7 @@ const foundation = [
   {
     icon: Database,
     name: "MongoDB",
-    description: "Reusable Mongoose connection and typed article model.",
+    description: "Reusable Mongoose connection and typed news models.",
     state: "Ready to configure",
   },
   {
