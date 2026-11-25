@@ -1,26 +1,93 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:is(.dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f7f5;
+  --foreground: #20231f;
+  --card: #ffffff;
+  --card-foreground: #20231f;
+  --popover: #ffffff;
+  --popover-foreground: #20231f;
+  --primary: #bd3b2b;
+  --primary-foreground: #ffffff;
+  --secondary: #eeefeb;
+  --secondary-foreground: #333831;
+  --muted: #eeefeb;
+  --muted-foreground: #72766e;
+  --accent: #eeefeb;
+  --accent-foreground: #333831;
+  --destructive: #bd3b2b;
+  --border: #dedfd9;
+  --input: #dedfd9;
+  --ring: #bd3b2b;
+  --radius: 0.75rem;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  :root:not(.light) {
+    --background: #171917;
+    --foreground: #f1f1ec;
+    --card: #20231f;
+    --card-foreground: #f1f1ec;
+    --popover: #20231f;
+    --popover-foreground: #f1f1ec;
+    --primary: #f08a78;
+    --primary-foreground: #271512;
+    --secondary: #292d28;
+    --secondary-foreground: #e8e9e3;
+    --muted: #292d28;
+    --muted-foreground: #a4a79e;
+    --accent: #292d28;
+    --accent-foreground: #e8e9e3;
+    --destructive: #f08a78;
+    --border: #363a34;
+    --input: #363a34;
+    --ring: #f08a78;
   }
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
 }
