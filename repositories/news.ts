@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { connectToDatabase } from "@/lib/mongodb";
 import { News } from "@/models/news";
+import { Category } from "@/models/category";
 
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const pageInputSchema = z.object({
@@ -96,4 +97,131 @@ export async function getPublishedNewsBySlug(slug: string) {
     .populate({ path: "subCategory", select: "name nameBn slug" })
     .lean()
     .exec();
+}
+
+export async function listNewsFlags(input: {
+  isBreaking?: boolean;
+  isFeatured?: boolean;
+  isTrending?: boolean;
+  limit?: number;
+}) {
+  await connectToDatabase();
+  let query = News.find({
+    status: "published",
+    deletedAt: null,
+    publishedAt: { $lte: new Date() },
+  });
+  if (input.isBreaking) query = query.where("isBreaking").equals(true);
+  if (input.isFeatured) query = query.where("isFeatured").equals(true);
+  if (input.isTrending) query = query.where("isTrending").equals(true);
+
+  return query
+    .select("title titleBn slug description featuredImage author category tags publishedAt isBreaking isFeatured isTrending views")
+    .populate({ path: "author", select: "displayName username avatarUrl" })
+    .populate({ path: "category", select: "name nameBn slug" })
+    .sort({ publishedAt: -1, _id: -1 })
+    .limit(Math.min(input.limit ?? 12, 50))
+    .lean()
+    .exec();
+}
+
+export async function listNewsByCategorySlug(slug: string, limit = 24) {
+  await connectToDatabase();
+  const category = await Category.findOne({
+    slug,
+    isActive: true,
+    deletedAt: null,
+  }).select("_id name nameBn slug").lean().exec();
+  if (!category) return { category: null, items: [] };
+
+  const items = await News.find({
+    status: "published",
+    deletedAt: null,
+    publishedAt: { $lte: new Date() },
+    $or: [{ category: category._id }, { subCategory: category._id }],
+  })
+    .select("title titleBn slug description featuredImage author category subCategory tags publishedAt views")
+    .populate({ path: "author", select: "displayName username avatarUrl" })
+    .populate({ path: "category", select: "name nameBn slug" })
+    .sort({ publishedAt: -1, _id: -1 })
+    .limit(Math.min(limit, 50))
+    .lean()
+    .exec();
+
+  return { category, items };
+}
+
+export async function searchPublishedNews(queryText: string, limit = 24) {
+  await connectToDatabase();
+  const normalized = z.string().trim().max(120).parse(queryText);
+  if (!normalized) return [];
+  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const term = new RegExp(escaped, "i");
+  return News.find({
+    status: "published",
+    deletedAt: null,
+    publishedAt: { $lte: new Date() },
+    $or: [
+      { title: term },
+      { titleBn: term },
+      { description: term },
+      { tags: term },
+    ],
+  })
+    .select("title titleBn slug description featuredImage author category tags publishedAt views")
+    .populate({ path: "author", select: "displayName username avatarUrl" })
+    .populate({ path: "category", select: "name nameBn slug" })
+    .sort({ publishedAt: -1, _id: -1 })
+    .limit(Math.min(limit, 50))
+    .lean()
+    .exec();
+}
+
+export async function incrementAndGetAdjacentNews(slug: string) {
+  await connectToDatabase();
+  const article = await News.findOneAndUpdate(
+    {
+      slug,
+      status: "published",
+      deletedAt: null,
+      publishedAt: { $lte: new Date() },
+    },
+    { $inc: { views: 1 } },
+    { new: true },
+  )
+    .select("title titleBn slug description content featuredImage gallery author category subCategory tags sourceType sourceName originalUrl language publishedAt seo views")
+    .populate({ path: "author", select: "displayName username avatarUrl" })
+    .populate({ path: "category", select: "name nameBn slug" })
+    .populate({ path: "subCategory", select: "name nameBn slug" })
+    .lean()
+    .exec();
+  if (!article) return null;
+
+  const [previous, next, related] = await Promise.all([
+    News.findOne({
+      status: "published",
+      deletedAt: null,
+      publishedAt: { $lt: article.publishedAt ?? new Date() },
+    }).select("title titleBn slug featuredImage publishedAt").sort({ publishedAt: -1 }).lean().exec(),
+    News.findOne({
+      status: "published",
+      deletedAt: null,
+      publishedAt: { $gt: article.publishedAt ?? new Date() },
+    }).select("title titleBn slug featuredImage publishedAt").sort({ publishedAt: 1 }).lean().exec(),
+    News.find({
+      status: "published",
+      deletedAt: null,
+      publishedAt: { $lte: new Date() },
+      _id: { $ne: article._id },
+      $or: [{ category: article.category }, { tags: { $in: article.tags } }],
+    })
+      .select("title titleBn slug description featuredImage category publishedAt")
+      .populate({ path: "category", select: "name nameBn slug" })
+      .sort({ publishedAt: -1 })
+      .limit(6)
+      .lean()
+      .exec(),
+  ]);
+
+  return { article, previous, next, related };
 }

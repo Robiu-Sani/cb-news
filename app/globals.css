@@ -91,3 +91,27 @@ body {
 ::selection {
   background: color-mix(in srgb, var(--primary) 22%, transparent);
 }
+
+.article-content p {
+  margin-top: 1.25rem;
+}
+
+.article-content h2,
+.article-content h3 {
+  margin-top: 2rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.article-content h2 {
+  font-size: 1.5rem;
+}
+
+.article-content h3 {
+  font-size: 1.25rem;
+}
+
+.article-content a {
+  color: var(--primary);
+  text-decoration: underline;
+}
