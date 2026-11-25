@@ -4,7 +4,14 @@ import { Schema } from "mongoose";
 
 import { defineModel } from "@/models/model";
 
-export type UserRole = "reader" | "reporter" | "editor" | "admin";
+export type UserRole =
+  | "super-admin"
+  | "admin"
+  | "editor"
+  | "reporter"
+  | "moderator"
+  | "advertiser"
+  | "contributor";
 
 export interface UserFields {
   clerkId: string;
@@ -28,8 +35,16 @@ const userSchema = new Schema<UserFields>(
     avatarUrl: { type: String, trim: true },
     role: {
       type: String,
-      enum: ["reader", "reporter", "editor", "admin"],
-      default: "reader",
+      enum: [
+        "super-admin",
+        "admin",
+        "editor",
+        "reporter",
+        "moderator",
+        "advertiser",
+        "contributor",
+      ],
+      default: "contributor",
       required: true,
     },
     isActive: { type: Boolean, default: true, required: true },

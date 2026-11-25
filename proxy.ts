@@ -5,7 +5,24 @@ const clerkIsConfigured = Boolean(
   process.env.CLERK_SECRET_KEY &&
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
 );
-const handleClerk = clerkIsConfigured ? clerkMiddleware() : undefined;
+const handleClerk = clerkIsConfigured
+  ? clerkMiddleware(async (auth, request) => {
+      const pathname = request.nextUrl.pathname;
+      const isPublicAdminRoute =
+        pathname === "/admin/login" || pathname === "/admin/sign-up";
+
+      if (pathname.startsWith("/admin") && !isPublicAdminRoute) {
+        const { userId } = await auth();
+        if (!userId) {
+          const signInUrl = new URL("/admin/login", request.url);
+          signInUrl.searchParams.set("redirect_url", request.url);
+          return NextResponse.redirect(signInUrl);
+        }
+      }
+
+      return NextResponse.next();
+    })
+  : undefined;
 
 export default function proxy(request: NextRequest, event: NextFetchEvent) {
   if (!handleClerk) {

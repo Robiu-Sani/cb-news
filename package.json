@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "db:seed:categories": "node --conditions=react-server --import tsx scripts/seed-categories.ts",
-    "test:models": "node --conditions=react-server --import tsx --test tests/models.test.ts"
+    "test:models": "node --conditions=react-server --import tsx --test tests/models.test.ts",
+    "test:auth": "node --conditions=react-server --import tsx --test tests/authz.test.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.9",

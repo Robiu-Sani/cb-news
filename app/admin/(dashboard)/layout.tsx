@@ -1,0 +1,23 @@
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+
+import { ApiError } from "@/lib/api-error";
+import { requirePermission } from "@/lib/clerk";
+
+export const instant = false;
+
+export default async function DashboardLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  await connection();
+  try {
+    await requirePermission("dashboard.access");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      redirect("/admin/login");
+    }
+    throw error;
+  }
+
+  return <>{children}</>;
+}

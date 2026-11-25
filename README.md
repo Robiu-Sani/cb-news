@@ -28,6 +28,8 @@ authentication, and media integrations validate their configuration when used.
 | `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_SHORT_NAME`, `NEXT_PUBLIC_APP_LOGO` | Optional public branding values. |
 | `MONGODB_URI` | MongoDB connection string. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk authentication; configure both together. |
+| `CLERK_WEBHOOK_SIGNING_SECRET` or `CLERK_WEBHOOK_SECRET` | Signed Clerk webhook synchronization. |
+| `SUPER_ADMIN_CLERK_IDS` | Optional comma-separated Clerk IDs bootstrapped as super-admin on first sync. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Server-side Cloudinary access; configure all three together. |
 | `NEWSDATA_API_KEY` | Optional NewsData.io integration. |
 | `YOUTUBE_API_KEY`, `YOUTUBE_CHANNEL_ID` | Optional YouTube Data API integration. |
@@ -82,6 +84,11 @@ The existing root-level `app/` directory is intentional; Next.js supports it
 without requiring a `src/` directory. Add API endpoints as Route Handlers under
 `app/api/`, keep business logic out of route files, and place database access
 behind server-only modules.
+
+Clerk authentication routes live under `/admin/login` and `/admin/sign-up`.
+The protected dashboard is `/admin`, with account management at
+`/admin/profile`. MongoDB stores the authoritative role and active state.
+Use `SUPER_ADMIN_CLERK_IDS` only to bootstrap initial super-admin accounts.
 
 ## Available checks
 
