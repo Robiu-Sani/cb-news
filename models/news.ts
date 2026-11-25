@@ -31,6 +31,7 @@ export interface NewsFields {
   source?: Types.ObjectId;
   originalUrl?: string;
   externalArticleId?: string;
+  submission?: Types.ObjectId;
   status: NewsStatus;
   isFeatured: boolean;
   isBreaking: boolean;
@@ -90,6 +91,7 @@ const newsSchema = new Schema<NewsFields>(
         return this.sourceType === "external";
       },
     },
+    submission: { type: Schema.Types.ObjectId, ref: "UserSubmission" },
     status: {
       type: String,
       enum: ["draft", "pending", "published", "rejected", "archived"],
@@ -126,6 +128,7 @@ newsSchema.index({
 });
 newsSchema.index({ status: 1, isFeatured: 1, publishedAt: -1 });
 newsSchema.index({ status: 1, isBreaking: 1, publishedAt: -1 });
+newsSchema.index({ submission: 1 }, { unique: true, sparse: true });
 newsSchema.index(
   { sourceName: 1, externalArticleId: 1 },
   {

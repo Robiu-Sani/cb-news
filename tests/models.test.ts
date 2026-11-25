@@ -32,6 +32,8 @@ const registeredModels = [
   models.PageContent,
   models.PushSubscription,
   models.Subscriber,
+  models.SubmissionRateLimit,
+  models.SubmissionWorkflowSettings,
   models.SportsMatch,
   models.SportsMatchSnapshot,
   models.SportsProviderState,
@@ -39,11 +41,12 @@ const registeredModels = [
   models.UserSubmission,
   models.WebsiteSettings,
   models.YouTubeChannel,
+  models.YouTubeSyncState,
   models.YouTubeVideo,
 ];
 
 test("all requested models use Mongoose timestamps", () => {
-  assert.equal(registeredModels.length, 28);
+  assert.equal(registeredModels.length, 31);
   for (const registeredModel of registeredModels) {
     assert.equal(
       registeredModel.schema.options.timestamps,
@@ -51,6 +54,26 @@ test("all requested models use Mongoose timestamps", () => {
       `${registeredModel.modelName} must enable timestamps`,
     );
   }
+});
+
+test("YouTube and submission models declare their uniqueness and expiry safeguards", () => {
+  assert.ok(
+    models.YouTubeChannel.schema.indexes().some(
+      ([keys, options]) => keys.youtubeChannelId === 1 && options.unique === true,
+    ),
+  );
+  assert.ok(
+    models.YouTubeVideo.schema.indexes().some(
+      ([keys, options]) => keys.youtubeVideoId === 1 && options.unique === true,
+    ),
+  );
+  assert.ok(
+    models.SubmissionRateLimit.schema.indexes().some(
+      ([keys, options]) => keys.expiresAt === 1 && options.expireAfterSeconds === 0,
+    ),
+  );
+  assert.equal(models.UserSubmission.schema.path("category")?.options.required, true);
+  assert.equal(models.UserSubmission.schema.path("moderationHistory")?.instance, "Array");
 });
 
 test("market and sports records retain history and expire only provider cache", () => {

@@ -12,8 +12,10 @@ export interface YouTubeChannelFields {
   customUrl?: string;
   thumbnailUrl?: string;
   isActive: boolean;
+  priority: number;
   subscriberCount: number;
   lastSyncedAt?: Date;
+  lastError?: string;
   createdBy?: Types.ObjectId;
   deletedAt?: Date;
   createdAt?: Date;
@@ -29,8 +31,10 @@ const youtubeChannelSchema = new Schema<YouTubeChannelFields>(
     customUrl: { type: String, trim: true },
     thumbnailUrl: { type: String, trim: true },
     isActive: { type: Boolean, default: true, required: true },
+    priority: { type: Number, min: 0, max: 10000, default: 0, required: true },
     subscriberCount: { type: Number, min: 0, default: 0, required: true },
     lastSyncedAt: { type: Date },
+    lastError: { type: String, trim: true, maxlength: 1000 },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
     deletedAt: { type: Date },
   },
@@ -38,7 +42,7 @@ const youtubeChannelSchema = new Schema<YouTubeChannelFields>(
 );
 
 youtubeChannelSchema.index({ youtubeChannelId: 1 }, { unique: true });
-youtubeChannelSchema.index({ isActive: 1, title: 1 });
+youtubeChannelSchema.index({ isActive: 1, priority: -1, title: 1 });
 
 export const YouTubeChannel = defineModel<YouTubeChannelFields>(
   "YouTubeChannel",

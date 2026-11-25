@@ -1,6 +1,6 @@
 import { ZodError } from "zod";
 
-export type ApiErrorStatus = 400 | 401 | 403 | 404 | 409 | 422;
+export type ApiErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 429;
 
 export class ApiError extends Error {
   constructor(

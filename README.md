@@ -111,6 +111,40 @@ cleanup. Configure a scheduler to call it every 15–240 minutes. Manual sync,
 provider settings, cache cleanup and manual event entry are available in the
 dashboard.
 
+## YouTube videos
+
+Manage channels and video visibility at `/admin/videos` (`youtube.manage`).
+The protected `/api/cron/youtube` Route Handler accepts `GET` or `POST` with
+`Authorization: Bearer <CRON_SECRET>`. Configure `YOUTUBE_API_KEY` for metadata
+enrichment and optionally set `YOUTUBE_CHANNEL_ID` to bootstrap an initial
+channel; additional channels are managed in the dashboard. Channel RSS discovers
+recent uploads without using Data API quota. The app batches `videos.list`
+requests, reserves at most 9,000 requests per UTC day, and serializes cron and
+manual work with a MongoDB lock. The configured sync interval is enforced by
+the route.
+
+Video playback uses YouTube's official privacy-enhanced embed and links back to
+YouTube. The app does not download, proxy, or rehost videos. API-derived
+metadata is refreshed within 25 days and hidden/cleared after 30 days if it
+cannot be refreshed. Public video lists are separated by channel; only combine
+channels publicly when they meet YouTube's same-content-owner policy.
+
+## User submissions and moderation
+
+The Bengali public submission form is `/submit-news`. Optional images are
+validated by file signature, limited to 5 MB each, uploaded server-side to
+Cloudinary, and never expose Cloudinary credentials. Submission and upload
+endpoints have hashed-key MongoDB rate limits. Article HTML is sanitized before
+storage and publication. New submissions remain private and notify active
+moderators, admins, and super-admins in the in-app notification collection.
+
+Review submissions at `/admin/submissions`. The default workflow is
+Reporter → Moderator → Editor → Published: moderators can review, request
+corrections, reject, or approve; editors can revise approved drafts and
+explicitly publish. A super-admin can adjust stage requirements. Every status
+change and editorial edit is appended to moderation history and logged. Public
+submitters receive an on-page receipt; no outbound email provider is configured.
+
 Gold prices, exchange rates, and DSE/CSE quotes use source-attributed,
 append-only manual or delayed records until a provider with suitable public
 redistribution rights is verified. Public pages never invent prices, scores or
@@ -166,6 +200,8 @@ Use `SUPER_ADMIN_CLERK_IDS` only to bootstrap initial super-admin accounts.
 - `npm run test:models` — Mongoose model checks
 - `npm run test:external-news` — external news provider and pagination checks
 - `npm run test:sports` — sports provider normalization and schedule parsing
+- `npm run test:youtube` — YouTube RSS and Data API normalization and quota checks
+- `npm run test:submissions` — submission workflow transition checks
 - `npm run build` — production build
 
 TheSportsDB is the only sports schedule provider currently enabled. Other

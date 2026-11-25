@@ -1,6 +1,7 @@
 import { NewsCard } from "@/components/public/news-card";
 import { ExternalNewsSection } from "@/components/public/external-news-section";
 import { SectionHeading } from "@/components/public/section-heading";
+import { YouTubeHomeSections } from "@/components/public/youtube-home-sections";
 import { listVisibleCategories } from "@/repositories/categories";
 import { listExternalNewsPage } from "@/repositories/external-news";
 import { listNewsFlags, listPublishedNewsPage } from "@/repositories/news";
@@ -105,6 +106,7 @@ export default async function HomePage() {
         initialCursor={externalNews.nextCursor}
         initialItems={externalNews.items}
       />
+      <YouTubeHomeSections />
     </main>
   );
 }

@@ -29,7 +29,8 @@ const nav = [
   { label: "News", href: "/admin/news", icon: Newspaper },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Users", href: "/admin/users", icon: Users },
-  { label: "Videos", href: "/admin/videos", icon: Video },
+  { label: "Videos", href: "/admin/videos", icon: Video, permission: "youtube.manage" as const },
+  { label: "Submissions", href: "/admin/submissions", icon: Newspaper, permission: "news.approve" as const },
   { label: "Activity", href: "/admin/activity", icon: BarChart3 },
   { label: "Settings", href: "/admin/settings", icon: Settings },
   { label: "External news", href: "/admin/external-news", icon: Rss, permission: "api.manage" as const },
@@ -89,7 +90,7 @@ export function AdminShell({
           </div>
           <div className="flex items-center gap-2">
             <button onClick={toggleTheme} className="grid size-9 place-items-center rounded-lg border" type="button" aria-label="Switch theme">{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
-            <button className="grid size-9 place-items-center rounded-lg border" type="button" aria-label="Notifications"><Bell size={16} /></button>
+            <Link href="/admin/notifications" className="grid size-9 place-items-center rounded-lg border" aria-label="Notifications"><Bell size={16} /></Link>
             <Link href="/admin/profile" className="flex items-center gap-2 rounded-lg border px-2 py-1.5">
               <span className="grid size-7 place-items-center rounded-md bg-secondary"><UserRound size={15} /></span>
               <span className="hidden text-left sm:block"><strong className="block max-w-32 truncate text-xs">{displayName}</strong><span className="block text-[10px] text-muted-foreground">{role}</span></span>

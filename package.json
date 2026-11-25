@@ -11,7 +11,9 @@
     "test:models": "node --conditions=react-server --import tsx --test tests/models.test.ts",
     "test:auth": "node --conditions=react-server --import tsx --test tests/authz.test.ts",
     "test:external-news": "node --conditions=react-server --import tsx --test tests/external-news.test.ts",
-    "test:sports": "node --conditions=react-server --import tsx --test tests/sports.test.ts"
+    "test:sports": "node --conditions=react-server --import tsx --test tests/sports.test.ts",
+    "test:youtube": "node --conditions=react-server --import tsx --test tests/youtube.test.ts",
+    "test:submissions": "node --conditions=react-server --import tsx --test tests/submissions.test.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.9",

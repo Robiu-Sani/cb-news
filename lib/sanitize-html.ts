@@ -16,3 +16,15 @@ export function sanitizeArticleHtml(html: string): string {
     ],
   });
 }
+
+export function sanitizeUserSubmittedHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [
+      "p", "br", "strong", "b", "em", "i", "u", "s",
+      "h2", "h3", "h4", "blockquote", "pre", "code",
+      "ul", "ol", "li", "a", "figure", "figcaption",
+      "table", "thead", "tbody", "tr", "th", "td",
+    ],
+    ALLOWED_ATTR: ["href", "title", "target", "rel", "colspan", "rowspan"],
+  });
+}
