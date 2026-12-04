@@ -35,9 +35,14 @@ export default async function AdminDashboardPage() {
             <h1 className="mt-3 text-3xl font-black sm:text-4xl">Good to see you, {dbUser.displayName}</h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-white/65">Complete newsroom health, audience activity, publishing status, and review work in one place.</p>
           </div>
-          <Link href="/admin/news/create" className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-slate-950 shadow-lg transition hover:-translate-y-0.5">
-            <FilePlus2 size={17} /> Create story
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/advertising" className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 text-sm font-bold text-white transition hover:bg-white/20">
+              <Megaphone size={17} /> Advertisements
+            </Link>
+            <Link href="/admin/news/create" className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-slate-950 shadow-lg transition hover:-translate-y-0.5">
+              <FilePlus2 size={17} /> Create story
+            </Link>
+          </div>
         </div>
       </header>
 
