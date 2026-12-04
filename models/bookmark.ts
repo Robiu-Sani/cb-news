@@ -13,16 +13,8 @@ export interface BookmarkFields {
 
 const bookmarkSchema = new Schema<BookmarkFields>(
   {
-    user: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-    news: {
-      type: Schema.Types.ObjectId,
-      ref: "News",
-      required: true,
-    },
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    news: { type: Schema.Types.ObjectId, ref: "News", required: true },
   },
   { timestamps: true },
 );

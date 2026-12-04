@@ -6,7 +6,7 @@ import {
   syncSportsAction,
   updateSportsProviderAction,
 } from "@/app/admin/sports-actions";
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import {
   getPublicSportsMatches,
   getSportsProviderStatus,
@@ -49,9 +49,10 @@ export default async function AdminSportsPage() {
           does not offer a dedicated live-score feed; the live label is shown
           only for a recent source-reported in-progress status.
         </p>
-        <Link className="mt-3 inline-block text-sm text-primary underline" href="/sports">
-          View public sports page
-        </Link>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Link className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground" href="/admin/news#new-story">Create sports news</Link>
+          <Link className="rounded-lg border px-4 py-2 text-sm font-semibold" href="/sports">View public sports page</Link>
+        </div>
       </header>
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -64,7 +65,7 @@ export default async function AdminSportsPage() {
         <StatusCard label="Last successful sync" value={displayDate(status.lastFetchedAt)} />
       </div>
 
-      <section className="mb-6 rounded-xl border bg-card p-5">
+      <section className="mb-6 rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Provider settings</h2>
         {status.lastError ? (
           <p className="mt-2 text-sm text-red-700">Last error: {status.lastError}</p>
@@ -82,7 +83,7 @@ export default async function AdminSportsPage() {
           <label className="grid gap-1 text-sm">
             Sync interval (15–240 minutes)
             <input
-              className="rounded-md border bg-background px-3 py-2"
+              className="rounded border bg-background px-3 py-2"
               name="syncIntervalMinutes"
               type="number"
               min={15}
@@ -92,25 +93,25 @@ export default async function AdminSportsPage() {
               required
             />
           </label>
-          <button className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">
+          <button className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground">
             Save settings
           </button>
         </form>
         <div className="mt-4 flex flex-wrap gap-3">
           <form action={syncSportsAction}>
-            <button className="rounded-md border px-4 py-2 text-sm">
+            <button className="rounded border px-4 py-2 text-sm">
               Fetch schedule now
             </button>
           </form>
           <form action={clearExpiredSportsCacheAction}>
-            <button className="rounded-md border px-4 py-2 text-sm">
+            <button className="rounded border px-4 py-2 text-sm">
               Clear expired sports cache
             </button>
           </form>
         </div>
       </section>
 
-      <section className="mb-6 rounded-xl border bg-card p-5">
+      <section className="mb-6 rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Add a manual event</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Manual entries are clearly attributed and are never marked as live by
@@ -119,7 +120,7 @@ export default async function AdminSportsPage() {
         <form action={saveManualSportsMatchAction} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1 text-sm">
             Sport
-            <select className="rounded-md border bg-background px-3 py-2" name="sport">
+            <select className="rounded border bg-background px-3 py-2" name="sport">
               <option value="cricket">Cricket</option>
               <option value="football">Football</option>
               <option value="tennis">Tennis</option>
@@ -137,13 +138,13 @@ export default async function AdminSportsPage() {
           <Field label="Source name" name="sourceName" required />
           <Field label="Source URL" name="sourceUrl" type="url" />
           <Field label="Start time" name="startsAt" type="datetime-local" required />
-          <button className="w-fit rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">
+          <button className="w-fit rounded bg-primary px-4 py-2 text-sm text-primary-foreground">
             Add manual event
           </button>
         </form>
       </section>
 
-      <section className="mb-6 rounded-xl border bg-card p-5">
+      <section className="mb-6 rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Upcoming events and recent results</h2>
         {matches.length ? (
           <div className="mt-4 overflow-x-auto">
@@ -185,7 +186,7 @@ export default async function AdminSportsPage() {
         )}
       </section>
 
-      <section className="rounded-xl border bg-card p-5">
+      <section className="rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Score/status history</h2>
         {history.length ? (
           <ul className="mt-3 space-y-2 text-sm">
@@ -214,7 +215,7 @@ export default async function AdminSportsPage() {
 
 function StatusCard({ label, value }: { label: string; value: string }) {
   return (
-    <article className="rounded-xl border bg-card p-4">
+    <article className="rounded border bg-card p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 font-semibold">{value}</p>
     </article>
@@ -236,7 +237,7 @@ function Field({
     <label className="grid gap-1 text-sm">
       {label}
       <input
-        className="rounded-md border bg-background px-3 py-2"
+        className="rounded border bg-background px-3 py-2"
         name={name}
         type={type}
         required={required}

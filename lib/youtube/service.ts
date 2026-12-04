@@ -5,6 +5,7 @@ import { Types } from "mongoose";
 
 import { getServerEnv } from "@/lib/env";
 import { connectToDatabase } from "@/lib/mongodb";
+import { sendPushNotification } from "@/lib/push-notifications";
 import {
   fetchYouTubeChannelFeed,
   fetchYouTubeVideoDetails,
@@ -30,6 +31,7 @@ export interface YouTubeSyncResult {
   status: "synced" | "skipped" | "locked" | "disabled";
   channelCount: number;
   videoCount: number;
+  newVideoCount: number;
   apiRequests: number;
   error?: string;
 }
@@ -163,7 +165,7 @@ async function synchronizeChannel(
   },
   token: string,
   apiKey: string | undefined,
-): Promise<{ count: number; apiRequests: number }> {
+): Promise<{ count: number; newVideoCount: number; apiRequests: number }> {
   const now = new Date();
   const feed = await fetchYouTubeChannelFeed(channel.youtubeChannelId);
   const ids = feed.videos.map((video) => video.youtubeVideoId);
@@ -184,6 +186,9 @@ async function synchronizeChannel(
   const existingById = new Map(
     existing.map((video) => [video.youtubeVideoId, video]),
   );
+  const newVideoCount = feed.videos.filter(
+    (video) => !existingById.has(video.youtubeVideoId),
+  ).length;
   const staleApiVideos = await YouTubeVideo.find({
     channel: channel._id,
     metadataSource: "api",
@@ -301,7 +306,7 @@ async function synchronizeChannel(
     { _id: channel._id },
     { $set: { lastSyncedAt: now }, $unset: { lastError: 1 } },
   ).exec();
-  return { count: feed.videos.length, apiRequests };
+  return { count: feed.videos.length, newVideoCount, apiRequests };
 }
 
 export async function syncYouTubeChannels(options: {
@@ -310,7 +315,7 @@ export async function syncYouTubeChannels(options: {
   await connectToDatabase();
   const now = new Date();
   const state = await YouTubeSyncState.findOne({ key: "youtube" })
-    .select("+lockToken")
+    .select("+lockToken +apiKey")
     .lean()
     .exec();
   if (state && !state.enabled) {
@@ -318,6 +323,7 @@ export async function syncYouTubeChannels(options: {
       status: "disabled",
       channelCount: 0,
       videoCount: 0,
+      newVideoCount: 0,
       apiRequests: 0,
     };
   }
@@ -331,6 +337,7 @@ export async function syncYouTubeChannels(options: {
       status: "skipped",
       channelCount: 0,
       videoCount: 0,
+      newVideoCount: 0,
       apiRequests: 0,
     };
   }
@@ -341,26 +348,30 @@ export async function syncYouTubeChannels(options: {
       status: "locked",
       channelCount: 0,
       videoCount: 0,
+      newVideoCount: 0,
       apiRequests: 0,
     };
   }
 
   let videoCount = 0;
+  let newVideoCount = 0;
   let apiRequests = 0;
   let error: string | undefined;
 
   try {
-    const { YOUTUBE_API_KEY, YOUTUBE_CHANNEL_ID } = getServerEnv();
-    if (YOUTUBE_CHANNEL_ID) {
-      if (!isValidYouTubeChannelId(YOUTUBE_CHANNEL_ID)) {
+    const { YOUTUBE_API_KEY: environmentApiKey, YOUTUBE_CHANNEL_ID: environmentChannelId } = getServerEnv();
+    const apiKey = state?.apiKey || environmentApiKey;
+    const featuredChannelId = state?.featuredChannelId || environmentChannelId;
+    if (featuredChannelId) {
+      if (!isValidYouTubeChannelId(featuredChannelId)) {
         throw new Error("YOUTUBE_CHANNEL_ID is not a valid YouTube channel ID.");
       }
       await YouTubeChannel.updateOne(
-        { youtubeChannelId: YOUTUBE_CHANNEL_ID },
+        { youtubeChannelId: featuredChannelId },
         {
           $setOnInsert: {
-            youtubeChannelId: YOUTUBE_CHANNEL_ID,
-            title: YOUTUBE_CHANNEL_ID,
+            youtubeChannelId: featuredChannelId,
+            title: featuredChannelId,
             isActive: true,
             priority: 0,
           },
@@ -385,9 +396,10 @@ export async function syncYouTubeChannels(options: {
         const result = await synchronizeChannel(
           channel,
           token,
-          YOUTUBE_API_KEY,
+          apiKey,
         );
         videoCount += result.count;
+        newVideoCount += result.newVideoCount;
         apiRequests += result.apiRequests;
       } catch (channelError) {
         if (channelError instanceof YouTubeSyncLockLostError) throw channelError;
@@ -413,10 +425,22 @@ export async function syncYouTubeChannels(options: {
         },
       },
     ).exec();
+    if (newVideoCount > 0) {
+      try {
+        await sendPushNotification("new-videos", {
+          title: "New videos",
+          body: `${newVideoCount} new video${newVideoCount === 1 ? "" : "s"} are available.`,
+          href: "/videos",
+        });
+      } catch (pushError) {
+        console.error("[youtube] New-video push notification failed", pushError);
+      }
+    }
     return {
       status: "synced",
       channelCount: channels.length,
       videoCount,
+      newVideoCount,
       apiRequests,
       error,
     };

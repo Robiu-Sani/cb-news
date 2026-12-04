@@ -11,9 +11,13 @@ export interface PageContentFields {
   slug: string;
   title: string;
   titleBn?: string;
+  titleEn?: string;
   content: string;
+  featuredImage?: string;
+  gallery: string[];
   status: PageContentStatus;
   seo: SeoFields;
+  isSystem: boolean;
   author?: Types.ObjectId;
   publishedAt?: Date;
   deletedAt?: Date;
@@ -26,7 +30,10 @@ const pageContentSchema = new Schema<PageContentFields>(
     slug: { type: String, required: true, trim: true, lowercase: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     titleBn: { type: String, trim: true, maxlength: 180 },
+    titleEn: { type: String, trim: true, maxlength: 160 },
     content: { type: String, required: true, trim: true },
+    featuredImage: { type: String, trim: true, maxlength: 1000 },
+    gallery: { type: [String], default: [] },
     status: {
       type: String,
       enum: ["draft", "published"],
@@ -34,6 +41,7 @@ const pageContentSchema = new Schema<PageContentFields>(
       required: true,
     },
     seo: { type: seoSchema, default: () => ({}) },
+    isSystem: { type: Boolean, default: false, required: true },
     author: { type: Schema.Types.ObjectId, ref: "User" },
     publishedAt: { type: Date },
     deletedAt: { type: Date },

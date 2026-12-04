@@ -1,6 +1,5 @@
 import "server-only";
 
-import { getServerEnv } from "@/lib/env";
 import {
   cleanArticleText,
   isRecord,
@@ -18,7 +17,7 @@ import type {
 const endpoint = "https://newsdata.io/api/1/latest";
 
 function getApiKey(): string | undefined {
-  return getServerEnv().NEWSDATA_API_KEY;
+  return process.env.NEWSDATA_API_KEY?.trim() || undefined;
 }
 
 function getResponseError(payload: unknown, apiKey: string): string {

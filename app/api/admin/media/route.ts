@@ -1,13 +1,18 @@
 import { connection } from "next/server";
 
 import { ApiError, apiErrorResponse } from "@/lib/api-error";
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { getCloudinary } from "@/lib/cloudinary";
 
 export async function POST(request: Request) {
   await connection();
   try {
-    await requirePermission("news.create");
+    try {
+      await requirePermission("news.create");
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 403) throw error;
+      await requirePermission("news.edit");
+    }
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) {

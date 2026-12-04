@@ -27,7 +27,7 @@ export function MarketDataManager({
   const isStockData = kind === "stock" || kind === "index";
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border bg-card p-5">
+      <section className="rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Add a source-attributed record</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Records are appended as history. Only manual or delayed values can be
@@ -37,7 +37,7 @@ export function MarketDataManager({
           {kind === "index" ? (
             <label className="grid gap-1 text-sm">
               Record type
-              <select className="rounded-md border bg-background px-3 py-2" name="kind">
+              <select className="rounded border bg-background px-3 py-2" name="kind">
                 <option value="index">Market index</option>
                 <option value="stock">Stock quote</option>
               </select>
@@ -48,7 +48,7 @@ export function MarketDataManager({
           {isStockData ? (
             <label className="grid gap-1 text-sm">
               Exchange
-              <select className="rounded-md border bg-background px-3 py-2" name="exchange" required>
+              <select className="rounded border bg-background px-3 py-2" name="exchange" required>
                 <option value="DSE">Dhaka Stock Exchange</option>
                 <option value="CSE">Chittagong Stock Exchange</option>
               </select>
@@ -87,7 +87,7 @@ export function MarketDataManager({
           <Field label="Source URL" name="sourceUrl" type="url" />
           <label className="grid gap-1 text-sm">
             Data status
-            <select className="rounded-md border bg-background px-3 py-2" name="dataStatus">
+            <select className="rounded border bg-background px-3 py-2" name="dataStatus">
               <option value="manual">Manual</option>
               <option value="delayed">Delayed</option>
             </select>
@@ -99,7 +99,7 @@ export function MarketDataManager({
             defaultValue={localDateTimeValue()}
             required
           />
-          <button className="w-fit rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">
+          <button className="w-fit rounded bg-primary px-4 py-2 text-sm text-primary-foreground">
             Save historical record
           </button>
         </form>
@@ -109,7 +109,7 @@ export function MarketDataManager({
         <MarketOverviewForm overviews={overviews} />
       ) : null}
 
-      <section className="rounded-xl border bg-card p-5">
+      <section className="rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Latest records · {kindLabels[kind]}</h2>
         {items.length ? (
           <div className="mt-4 overflow-x-auto">
@@ -164,19 +164,19 @@ function MarketOverviewForm({
   overviews: MarketOverviewFields[];
 }) {
   return (
-    <section className="rounded-xl border bg-card p-5">
+    <section className="rounded border bg-card p-5">
       <h2 className="text-lg font-semibold">Exchange summaries and status</h2>
       <form action={saveMarketOverviewAction} className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">
           Exchange
-          <select className="rounded-md border bg-background px-3 py-2" name="exchange">
+          <select className="rounded border bg-background px-3 py-2" name="exchange">
             <option value="DSE">DSE</option>
             <option value="CSE">CSE</option>
           </select>
         </label>
         <label className="grid gap-1 text-sm">
           Market status
-          <select className="rounded-md border bg-background px-3 py-2" name="marketStatus">
+          <select className="rounded border bg-background px-3 py-2" name="marketStatus">
             <option value="unknown">Unknown</option>
             <option value="open">Open</option>
             <option value="closed">Closed</option>
@@ -185,7 +185,7 @@ function MarketOverviewForm({
         <label className="grid gap-1 text-sm sm:col-span-2">
           Summary
           <textarea
-            className="rounded-md border bg-background px-3 py-2"
+            className="rounded border bg-background px-3 py-2"
             name="summary"
             rows={3}
             maxLength={1200}
@@ -196,7 +196,7 @@ function MarketOverviewForm({
         <Field label="Source URL" name="sourceUrl" type="url" />
         <label className="grid gap-1 text-sm">
           Data status
-          <select className="rounded-md border bg-background px-3 py-2" name="dataStatus">
+          <select className="rounded border bg-background px-3 py-2" name="dataStatus">
             <option value="manual">Manual</option>
             <option value="delayed">Delayed</option>
           </select>
@@ -208,7 +208,7 @@ function MarketOverviewForm({
           defaultValue={localDateTimeValue()}
           required
         />
-        <button className="w-fit rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">
+        <button className="w-fit rounded bg-primary px-4 py-2 text-sm text-primary-foreground">
           Save exchange summary
         </button>
       </form>
@@ -252,7 +252,7 @@ function Field({
     <label className="grid gap-1 text-sm">
       {label}
       <input
-        className="rounded-md border bg-background px-3 py-2"
+        className="rounded border bg-background px-3 py-2"
         name={name}
         type={type}
         required={required}

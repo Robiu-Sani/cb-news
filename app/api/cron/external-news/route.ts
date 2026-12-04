@@ -3,10 +3,9 @@ import { connection } from "next/server";
 
 import { apiErrorResponse } from "@/lib/api-error";
 import { fetchScheduledExternalNews } from "@/lib/external-news/service";
-import { getServerEnv } from "@/lib/env";
 
 function isAuthorized(request: Request): boolean {
-  const secret = getServerEnv().CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   const authorization = request.headers.get("authorization");
   if (!secret || !authorization) return false;
 
@@ -20,7 +19,7 @@ function isAuthorized(request: Request): boolean {
 async function handleCron(request: Request) {
   await connection();
   try {
-    if (!getServerEnv().CRON_SECRET) {
+    if (!process.env.CRON_SECRET) {
       return Response.json(
         { error: "CRON_SECRET is not configured." },
         { status: 503 },

@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { Types } from "mongoose";
 import { z } from "zod";
 
-import { requireAuth, requirePermission } from "@/lib/clerk";
+import { requireAuth, requirePermission } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { sanitizeUserSubmittedHtml } from "@/lib/sanitize-html";
 import { hasPermission, type UserRole } from "@/lib/permissions";
@@ -47,7 +47,7 @@ async function transitionSubmission(
     throw new Error("A reason is required for rejection or correction requests.");
   }
   if (
-    !["moderator", "admin", "super-admin"].includes(dbUser.role) &&
+    !["admin"].includes(dbUser.role) &&
     nextStatus !== "reviewing"
   ) {
     throw new Error("Only a moderator can approve, reject, or request corrections.");
@@ -70,7 +70,7 @@ async function transitionSubmission(
     .lean()
     .exec();
   if (nextStatus === "approved" && settings?.requireModeratorApproval) {
-    if (!["moderator", "admin", "super-admin"].includes(dbUser.role)) {
+    if (!["admin"].includes(dbUser.role)) {
       throw new Error("A moderator must approve this submission first.");
     }
   }
@@ -122,7 +122,7 @@ async function transitionSubmission(
   });
   if (nextStatus === "approved") {
     await notifySubmissionRoles(
-      ["editor", "admin", "super-admin"],
+      ["admin"],
       submissionId,
       "Submission approved for editing",
       `"${submission.title}" is ready for editorial review.`,
@@ -130,7 +130,7 @@ async function transitionSubmission(
   }
   if (correctionToken && correctionUrl) {
     await notifySubmissionRoles(
-      ["moderator", "admin", "super-admin"],
+      ["admin"],
       submissionId,
       "Correction requested",
       `"${submission.title}" — send this secure correction link to ${submission.submitterEmail}: ${correctionUrl}`,
@@ -143,7 +143,7 @@ async function transitionSubmission(
 
 export async function startSubmissionReview(id: string, formData: FormData) {
   const { dbUser } = await requirePermission("news.approve");
-  if (!["moderator", "admin", "super-admin"].includes(dbUser.role)) {
+  if (!["admin"].includes(dbUser.role)) {
     throw new Error("Only moderators may begin a review.");
   }
   await transitionSubmission(id, "reviewing", formData.get("note"));
@@ -163,7 +163,7 @@ export async function requestSubmissionCorrection(id: string, formData: FormData
 
 export async function updateApprovedSubmission(id: string, formData: FormData) {
   const { dbUser } = await requirePermission("news.edit");
-  if (!["editor", "admin", "super-admin"].includes(dbUser.role)) {
+  if (!["admin"].includes(dbUser.role)) {
     throw new Error("Only an editor may edit an approved submission.");
   }
   const submissionId = new Types.ObjectId(objectIdSchema.parse(id));
@@ -321,8 +321,8 @@ export async function publishSubmission(id: string, formData: FormData) {
 
 export async function updateSubmissionWorkflowSettings(formData: FormData) {
   const { dbUser } = await requirePermission("settings.manage");
-  if (dbUser.role !== "super-admin") {
-    throw new Error("Only a super-admin can change submission workflow requirements.");
+    if (dbUser.role !== "admin") {
+    throw new Error("Only an administrator can change submission workflow requirements.");
   }
   const input = z
     .object({
@@ -414,7 +414,7 @@ export async function resubmitCorrectedNews(formData: FormData) {
     summary: `Reporter resubmitted corrected news "${submission.title}".`,
   });
   await notifySubmissionRoles(
-    ["moderator", "admin", "super-admin"],
+    ["admin"],
     submission._id,
     "Corrected submission received",
     `"${submission.title}" has been updated and is ready for another review.`,

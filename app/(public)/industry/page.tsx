@@ -73,7 +73,7 @@ export default async function IndustryPage({
       <nav className="mb-8 flex flex-wrap gap-2" aria-label="শিল্পের বিভাগ">
         <Link
           href="/industry"
-          className={`rounded-full border px-4 py-2 text-sm ${!selectedSlug ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"}`}
+          className={`rounded border px-4 py-2 text-sm ${!selectedSlug ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"}`}
         >
           সব শিল্প
         </Link>
@@ -83,7 +83,7 @@ export default async function IndustryPage({
             <Link
               key={category.slug}
               href={`/industry?category=${encodeURIComponent(category.slug)}`}
-              className={`rounded-full border px-4 py-2 text-sm ${category.slug === selectedSlug ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"}`}
+              className={`rounded border px-4 py-2 text-sm ${category.slug === selectedSlug ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"}`}
             >
               {category.nameBn || category.name}
             </Link>

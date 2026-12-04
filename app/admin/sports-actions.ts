@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { clearExpiredSportsCache, syncSportsMatches, updateSportsProviderSettings } from "@/lib/sports/service";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ActivityLog } from "@/models/activity-log";

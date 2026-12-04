@@ -10,9 +10,10 @@ interface PushKeysFields {
 }
 
 export interface PushSubscriptionFields {
-  user: Types.ObjectId;
+  user?: Types.ObjectId;
   endpoint: string;
   keys: PushKeysFields;
+  topics: ("breaking-news" | "sports-alerts" | "new-videos" | "announcements")[];
   expirationTime?: Date;
   userAgent?: string;
   isActive: boolean;
@@ -33,10 +34,14 @@ const pushSubscriptionSchema = new Schema<PushSubscriptionFields>(
     user: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: true,
     },
     endpoint: { type: String, required: true, trim: true },
     keys: { type: pushKeysSchema, required: true },
+    topics: {
+      type: [String],
+      enum: ["breaking-news", "sports-alerts", "new-videos", "announcements"],
+      default: ["breaking-news"],
+    },
     expirationTime: { type: Date },
     userAgent: { type: String, trim: true, maxlength: 500 },
     isActive: { type: Boolean, default: true, required: true },

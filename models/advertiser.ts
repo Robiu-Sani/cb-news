@@ -12,6 +12,7 @@ export interface AdvertiserFields {
   email: string;
   phone?: string;
   website?: string;
+  logoUrl?: string;
   status: AdvertiserStatus;
   notes?: string;
   createdBy?: Types.ObjectId;
@@ -32,6 +33,7 @@ const advertiserSchema = new Schema<AdvertiserFields>(
     email: { type: String, required: true, trim: true, lowercase: true },
     phone: { type: String, trim: true, maxlength: 40 },
     website: { type: String, trim: true },
+    logoUrl: { type: String, trim: true },
     status: {
       type: String,
       enum: ["pending", "active", "inactive"],

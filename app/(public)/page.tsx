@@ -1,112 +1,116 @@
-import { NewsCard } from "@/components/public/news-card";
 import { ExternalNewsSection } from "@/components/public/external-news-section";
-import { SectionHeading } from "@/components/public/section-heading";
+import { GoldPriceFeature } from "@/components/public/gold-price-feature";
+import { HomepageMarketsAdvertisement } from "@/components/public/homepage-markets-advertisement";
+import { HomepageAdvertisement } from "@/components/public/homepage-advertisement";
+import { HomeNewsFeed } from "@/components/public/home-news-feed";
 import { YouTubeHomeSections } from "@/components/public/youtube-home-sections";
-import { listVisibleCategories } from "@/repositories/categories";
-import { listExternalNewsPage } from "@/repositories/external-news";
+import { YouTubeChannelMarquee } from "@/components/public/youtube-channel-marquee";
+import { FinanceNewsSection } from "@/components/public/finance-news-section";
+import { HomeSportsSection } from "@/components/public/home-sports-section";
+import {
+  listExternalNewsKeywords,
+  listExternalNewsPage,
+  type ExternalNewsKeyword,
+} from "@/repositories/external-news";
 import { listNewsFlags, listPublishedNewsPage } from "@/repositories/news";
+import { syncExternalNews } from "@/lib/external-news/service";
 import { connection } from "next/server";
+import { Suspense } from "react";
 
 export const instant = false;
 
 export default async function HomePage() {
   await connection();
   let latest: Awaited<ReturnType<typeof listPublishedNewsPage>> | null = null;
-  let trending: Awaited<ReturnType<typeof listNewsFlags>> = [];
-  let categories: Awaited<ReturnType<typeof listVisibleCategories>> = [];
+  let featuredStories: Awaited<ReturnType<typeof listNewsFlags>> = [];
   let externalNews: Awaited<ReturnType<typeof listExternalNewsPage>> = {
     items: [],
-    nextCursor: null,
+    limit: 30,
+    page: 1,
+    total: 0,
+    totalPages: 0,
     hasMore: false,
-    limit: 8,
-    providers: [],
   };
+  let recommendedKeywords: ExternalNewsKeyword[] = [];
 
   try {
-    [latest, trending, categories] = await Promise.all([
+    [latest, featuredStories] = await Promise.all([
       listPublishedNewsPage({ limit: 24 }),
-      listNewsFlags({ isTrending: true, limit: 8 }),
-      listVisibleCategories(),
+      listNewsFlags({ isFeatured: true, limit: 1 }),
     ]);
   } catch (error) {
-    console.error("[public] Unable to load homepage", error);
+    console.error("[public] Unable to load homepage news", error);
   }
 
+  const selectedLead = featuredStories[0];
+  const homepageItems = (selectedLead
+    ? [selectedLead, ...(latest?.items ?? []).filter((item) => item.slug !== selectedLead.slug)]
+    : latest?.items ?? []
+  ).map((item) => {
+    const category = item.category && typeof item.category === "object"
+      ? item.category as { name?: string; nameBn?: string; slug?: string }
+      : null;
+
+    // Pass only JSON-safe fields across the Server Component/Client Component boundary.
+    return {
+      title: item.title,
+      titleBn: item.titleBn,
+      slug: item.slug,
+      description: item.description,
+      featuredImage: item.featuredImage,
+      publishedAt: item.publishedAt?.toISOString() ?? undefined,
+      category: category
+        ? { name: category.name, nameBn: category.nameBn, slug: category.slug }
+        : undefined,
+    };
+  });
+
   try {
-    externalNews = await listExternalNewsPage({ limit: 8 });
+    await syncExternalNews("refresh", { bypassMinimumInterval: true });
+  } catch (error) {
+    console.warn("[public] External news refresh failed; showing cached articles.", error);
+  }
+  try {
+    [externalNews, recommendedKeywords] = await Promise.all([
+      listExternalNewsPage({ limit: 30 }),
+      listExternalNewsKeywords(24),
+    ]);
   } catch (error) {
     console.error("[public] Unable to load cached external news", error);
   }
 
-  const lead = latest?.items[0];
-  const latestItems = latest?.items.slice(1, 13) ?? [];
-  const rootCategories = categories.filter((category) => !category.parentCategory);
-
   return (
-    <main className="mx-auto min-h-screen max-w-[1180px] px-4 py-6 sm:px-6">
-      {latest?.items.length ? (
-        <>
-          <section className="grid gap-6 lg:grid-cols-[1fr_280px]">
-            <div className="grid gap-5 md:grid-cols-[1fr_1fr]">
-              {lead ? <NewsCard item={lead} featured /> : null}
-              <div className="grid gap-4">
-                {latestItems.slice(0, 4).map((item) => <NewsCard key={item.slug} item={item} />)}
-              </div>
-            </div>
-            <aside className="border-l-0 lg:border-l lg:pl-5">
-              <SectionHeading title="সর্বশেষ" href="/latest" />
-              <div className="space-y-4">
-                {latestItems.slice(4, 10).map((item) => <NewsCard key={item.slug} item={item} />)}
-              </div>
-            </aside>
-          </section>
-
-          {trending.length ? (
-            <section className="mt-12">
-              <SectionHeading title="জনপ্রিয় সংবাদ" href="/trending" />
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                {trending.slice(0, 8).map((item) => <NewsCard key={item.slug} item={item} featured />)}
-              </div>
-            </section>
-          ) : null}
-
-          {rootCategories.map((category) => {
-            const items = latestItems.filter(
-              (item) => {
-                const populatedCategory =
-                  item.category && typeof item.category === "object"
-                    ? (item.category as { slug?: unknown })
-                    : null;
-                return populatedCategory?.slug && String(populatedCategory.slug) === category.slug;
-              },
-            );
-            if (!items.length) return null;
-            return (
-              <section className="mt-12" key={category.slug}>
-                <SectionHeading title={category.nameBn} href={`/category/${category.slug}`} />
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                  {items.slice(0, 4).map((item) => <NewsCard key={item.slug} item={item} featured />)}
-                </div>
-              </section>
-            );
-          })}
-        </>
-      ) : (
-        <section className="grid min-h-[420px] place-items-center text-center">
-          <div>
-            <p className="text-xs font-bold tracking-[0.16em] text-primary">আলোচনাধর্মী সংবাদমাধ্যম</p>
-            <h1 className="mt-3 text-3xl font-black">প্রচ্ছদ প্রস্তুত</h1>
-            <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">
-              MongoDB সংযুক্ত হলে প্রকাশিত সংবাদ স্বয়ংক্রিয়ভাবে এখানে দেখাবে।
-            </p>
-          </div>
-        </section>
-      )}
-      <ExternalNewsSection
-        initialCursor={externalNews.nextCursor}
-        initialItems={externalNews.items}
+    <main className="mx-auto min-h-screen max-w-[1180px] px-4 pb-12 sm:px-6">
+      <HomeNewsFeed
+        initialItems={homepageItems}
+        initialCursor={latest?.nextCursor
+          ? {
+              publishedAt: latest.nextCursor.publishedAt.toISOString(),
+              id: latest.nextCursor.id,
+            }
+          : null}
+        advertisementSlot={<HomepageAdvertisement />}
       />
-      <YouTubeHomeSections />
+      <ExternalNewsSection
+        initialItems={externalNews.items}
+        recommendedKeywords={recommendedKeywords}
+      />
+      <HomepageMarketsAdvertisement />
+      <Suspense fallback={<div aria-hidden="true" className="mt-10 h-[580px] animate-pulse rounded-[2rem] bg-orange-500/30 sm:h-[500px] lg:h-[460px]" />}>
+        <GoldPriceFeature />
+      </Suspense>
+      <Suspense fallback={<div aria-hidden="true" className="mt-10 h-[620px] animate-pulse rounded-[2rem] bg-[#17120c]" />}>
+        <YouTubeHomeSections />
+      </Suspense>
+      <Suspense fallback={<div aria-hidden="true" className="mt-8 h-64 animate-pulse rounded-xl bg-muted" />}>
+        <YouTubeChannelMarquee />
+      </Suspense>
+      <Suspense fallback={<div aria-hidden="true" className="mt-10 h-[520px] animate-pulse rounded-xl bg-muted" />}>
+        <FinanceNewsSection />
+      </Suspense>
+      <Suspense fallback={<div aria-hidden="true" className="mt-8 h-80 animate-pulse rounded-xl bg-muted" />}>
+        <HomeSportsSection />
+      </Suspense>
     </main>
   );
 }

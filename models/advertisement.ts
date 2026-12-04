@@ -4,12 +4,18 @@ import { Schema, Types } from "mongoose";
 
 import { defineModel } from "@/models/model";
 
-export type AdvertisementPlacement =
-  | "homeHero"
-  | "homepageSidebar"
-  | "articleInline"
+export type AdvertisementPlacement = string;
+export type AdvertisementType =
+  | "banner"
+  | "homepage"
+  | "header"
   | "sidebar"
-  | "footer";
+  | "category"
+  | "in-content"
+  | "news-detail"
+  | "footer"
+  | "sponsored-content"
+  | "house";
 export type AdvertisementStatus =
   | "draft"
   | "scheduled"
@@ -18,11 +24,15 @@ export type AdvertisementStatus =
   | "completed";
 
 export interface AdvertisementFields {
-  advertiser: Types.ObjectId;
+  advertiser?: Types.ObjectId;
+  campaign?: Types.ObjectId;
   title: string;
-  imageUrl: string;
+  description?: string;
+  altText?: string;
+  imageUrl?: string;
   targetUrl: string;
   placement: AdvertisementPlacement;
+  type: AdvertisementType;
   status: AdvertisementStatus;
   startsAt?: Date;
   endsAt?: Date;
@@ -39,15 +49,34 @@ const advertisementSchema = new Schema<AdvertisementFields>(
     advertiser: {
       type: Schema.Types.ObjectId,
       ref: "Advertiser",
-      required: true,
+      index: true,
+    },
+    campaign: {
+      type: Schema.Types.ObjectId,
+      ref: "AdvertisementCampaign",
       index: true,
     },
     title: { type: String, required: true, trim: true, maxlength: 160 },
-    imageUrl: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, maxlength: 500 },
+    altText: { type: String, trim: true, maxlength: 180 },
+    imageUrl: { type: String, trim: true },
     targetUrl: { type: String, required: true, trim: true },
-    placement: {
+    placement: { type: String, required: true, trim: true, lowercase: true },
+    type: {
       type: String,
-      enum: ["homeHero", "homepageSidebar", "articleInline", "sidebar", "footer"],
+      enum: [
+        "banner",
+        "homepage",
+        "header",
+        "sidebar",
+        "category",
+        "in-content",
+        "news-detail",
+        "footer",
+        "sponsored-content",
+        "house",
+      ],
+      default: "banner",
       required: true,
     },
     status: {
@@ -72,6 +101,7 @@ advertisementSchema.index({
   startsAt: 1,
   endsAt: 1,
 });
+advertisementSchema.index({ campaign: 1, status: 1, deletedAt: 1 });
 
 export const Advertisement = defineModel<AdvertisementFields>(
   "Advertisement",

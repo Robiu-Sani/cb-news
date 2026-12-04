@@ -17,41 +17,12 @@ export const permissionNames = [
 
 export type Permission = (typeof permissionNames)[number];
 export type UserRole =
-  | "super-admin"
   | "admin"
-  | "editor"
-  | "reporter"
-  | "moderator"
-  | "advertiser"
-  | "contributor";
-
-const dashboardPermissions: readonly Permission[] = ["dashboard.access"];
-const newsPermissions: readonly Permission[] = [
-  "news.create",
-  "news.edit",
-];
+  | "user";
 
 export const rolePermissions: Record<UserRole, readonly Permission[]> = {
-  "super-admin": permissionNames,
-  admin: permissionNames.filter((permission) => permission !== "user.manage"),
-  editor: [
-    ...dashboardPermissions,
-    ...newsPermissions,
-    "news.delete",
-    "news.publish",
-    "news.approve",
-    "category.manage",
-    "page.manage",
-  ],
-  reporter: [...dashboardPermissions, ...newsPermissions],
-  moderator: [
-    ...dashboardPermissions,
-    "news.edit",
-    "news.delete",
-    "news.approve",
-  ],
-  advertiser: [...dashboardPermissions, "advertisement.manage"],
-  contributor: [...dashboardPermissions, "news.create", "news.edit"],
+  admin: permissionNames,
+  user: [],
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {

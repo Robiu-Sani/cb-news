@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Types } from "mongoose";
 
-import { requireAuth } from "@/lib/clerk";
+import { requireAuth } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { Notification } from "@/models/notification";
 

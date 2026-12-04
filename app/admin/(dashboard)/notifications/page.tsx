@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { markNotificationRead } from "@/app/admin/notification-actions";
-import { requireAuth } from "@/lib/clerk";
+import { requireAuth } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { Notification } from "@/models/notification";
 
@@ -21,7 +21,7 @@ export default async function AdminNotificationsPage() {
         <h1 className="mt-2 text-3xl font-semibold">Notifications</h1>
       </header>
       {notifications.length ? (
-        <div className="divide-y rounded-xl border bg-card">
+        <div className="divide-y rounded border bg-card">
           {notifications.map((notification) => (
             <article className={`p-4 ${notification.readAt ? "opacity-70" : ""}`} key={notification._id.toString()}>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -37,13 +37,13 @@ export default async function AdminNotificationsPage() {
                 </div>
                 <div className="flex gap-2">
                   {notification.href ? (
-                    <Link className="rounded-md border px-3 py-2 text-xs" href={notification.href}>
+                    <Link className="rounded border px-3 py-2 text-xs" href={notification.href}>
                       Open
                     </Link>
                   ) : null}
                   {!notification.readAt ? (
                     <form action={markNotificationRead.bind(null, notification._id.toString())}>
-                      <button className="rounded-md border px-3 py-2 text-xs">Mark read</button>
+                      <button className="rounded border px-3 py-2 text-xs">Mark read</button>
                     </form>
                   ) : null}
                 </div>
@@ -52,7 +52,7 @@ export default async function AdminNotificationsPage() {
           ))}
         </div>
       ) : (
-        <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
+        <p className="rounded border p-8 text-center text-sm text-muted-foreground">
           You have no notifications.
         </p>
       )}

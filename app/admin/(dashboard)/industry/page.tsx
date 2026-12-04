@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { Category } from "@/models/category";
 
@@ -42,26 +42,26 @@ export default async function AdminIndustryPage() {
           Management; assign news to an industry topic in the news editor.
         </p>
         <Link
-          className="mt-3 inline-block rounded-md border px-4 py-2 text-sm"
+          className="mt-3 inline-block rounded border px-4 py-2 text-sm"
           href="/admin/categories"
         >
           Manage categories
         </Link>
         <Link
-          className="ml-3 inline-block rounded-md border px-4 py-2 text-sm"
+          className="ml-3 inline-block rounded border px-4 py-2 text-sm"
           href="/industry"
         >
           View public industry page
         </Link>
       </header>
-      <section className="rounded-xl border bg-card p-5">
+      <section className="rounded border bg-card p-5">
         <h2 className="text-lg font-semibold">Industry category tree</h2>
         {root ? (
           <ul className="mt-4 space-y-2">
             {[root, ...children].map((category) => (
               <li
                 key={category._id.toString()}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border p-3"
               >
                 <span>
                   {category.parentCategory ? "↳ " : ""}

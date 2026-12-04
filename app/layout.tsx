@@ -1,56 +1,103 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import { ClerkProvider } from "@clerk/nextjs";
+import { Tiro_Bangla } from "next/font/google";
+import type { CSSProperties } from "react";
 import { Toaster } from "sonner";
+import { connection } from "next/server";
 
 import { QueryProvider } from "@/providers/query-provider";
+import { ThemeProvider } from "@/providers/theme-provider";
+import { PwaRuntime } from "@/components/public/pwa-runtime";
+import {
+  fallbackWebsiteSettings,
+  getPublicWebsiteSettings,
+} from "@/lib/cms/settings";
+import { getPublicBaseUrl } from "@/lib/seo";
 
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+export const instant = false;
+
+const tiroBangla = Tiro_Bangla({
+  weight: "400",
+  subsets: ["bengali", "latin"],
+  display: "swap",
+  variable: "--font-tiro-bangla",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+async function loadWebsiteSettings() {
+  try {
+    return await getPublicWebsiteSettings();
+  } catch (error) {
+    console.error("[cms] Unable to load website settings", error);
+    return fallbackWebsiteSettings;
+  }
+}
 
-export const metadata: Metadata = {
-  title: {
-    default: "Code Biruni | News, clearly.",
-    template: "%s | Code Biruni",
-  },
-  description:
-    "Code Biruni is a full-stack newsroom foundation for reporting on the stories that matter.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  const settings = await loadWebsiteSettings();
+  const description =
+    settings.seoDefaults.description || settings.description;
+  const title = settings.seoDefaults.title || settings.siteName;
+  const image = settings.seoDefaults.ogImage || settings.logoUrl;
+  return {
+    metadataBase: getPublicBaseUrl(),
+    title: { default: title, template: `%s | ${settings.siteName}` },
+    description,
+    applicationName: settings.siteName,
+    keywords: settings.seoDefaults.keywords,
+    alternates: {
+      canonical: "/",
+      types: { "application/rss+xml": "/feed.xml" },
+    },
+    manifest: "/manifest.webmanifest",
+    icons: { icon: settings.faviconUrl },
+    openGraph: {
+      type: "website",
+      siteName: settings.siteName,
+      locale: settings.defaultLanguage === "bn" ? "bn_BD" : "en_US",
+      title,
+      description,
+      url: "/",
+      images: image ? [image] : [],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: image ? [image] : [],
+    },
+  };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
-  const clerkIsConfigured = Boolean(
-    process.env.CLERK_SECRET_KEY &&
-      process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
-  );
-
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await connection();
+  const settings = await loadWebsiteSettings();
   const content = (
     <>
       {children}
       <Toaster position="top-right" theme="system" />
+      <PwaRuntime />
     </>
   );
 
   return (
     <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      lang={settings.defaultLanguage}
+      className={`${tiroBangla.variable} h-full antialiased`}
+      style={
+        {
+          "--site-primary": settings.themeColor,
+          "--site-background": settings.backgroundColor,
+        } as CSSProperties
+      }
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
         <QueryProvider>
-          {clerkIsConfigured ? (
-            <ClerkProvider>{content}</ClerkProvider>
-          ) : (
-            content
-          )}
+          <ThemeProvider defaultTheme={settings.defaultTheme}>
+            {content}
+          </ThemeProvider>
         </QueryProvider>
       </body>
     </html>

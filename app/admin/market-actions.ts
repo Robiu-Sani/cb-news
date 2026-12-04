@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ActivityLog } from "@/models/activity-log";
 import { MarketData } from "@/models/market-data";
@@ -119,7 +119,6 @@ export async function saveMarketDataAction(formData: FormData) {
   revalidatePath("/markets");
   revalidatePath("/api/market");
   revalidatePath("/admin/gold");
-  revalidatePath("/admin/exchange-rates");
   revalidatePath("/admin/stock-market");
 }
 

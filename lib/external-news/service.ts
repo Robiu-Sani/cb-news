@@ -1,599 +1,446 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import { randomUUID, createHash } from "node:crypto";
 
 import { ApiError } from "@/lib/api-error";
-import { getServerEnv } from "@/lib/env";
-import { connectToDatabase } from "@/lib/mongodb";
-import { getExternalNewsExpiry } from "@/lib/external-news/cache";
-import { reserveProviderQuota } from "@/lib/external-news/quota";
-import type { ExternalNewsProviderKey } from "@/models/external-news-article";
-import { ExternalNewsArticle } from "@/models/external-news-article";
-import { ApiUsage } from "@/models/api-usage";
-import { ExternalNewsProvider } from "@/models/external-news-provider";
-import { getNewsProvider, newsProviders } from "@/lib/external-news/providers";
-import type {
-  ProviderStateSnapshot,
-  ProviderStatus,
-} from "@/lib/external-news/types";
+import {
+  getExternalNewsDatabase,
+  getExternalNewsMaxStorage,
+  getMeta,
+  setMeta,
+} from "@/lib/external-news/sqlite";
 
-export const EXTERNAL_NEWS_BATCH_SIZE = 10;
-const LOCK_DURATION_MS = 300_000;
-const MAX_SEEN_CURSORS = 2_000;
-const CRON_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const EXTERNAL_NEWS_BATCH_SIZE = 10;
+let syncRunning = false;
 
-export interface ExternalNewsProviderStatus extends ProviderStatus {
+export interface ExternalNewsProviderStatus {
+  key: "newsdata";
+  name: string;
+  enabled: boolean;
+  isConfigured: boolean;
+  dailyQuota: number;
+  requestsToday: number;
+  creditsUsedToday: number;
+  remainingCredits: number;
+  cacheTtlDays: number;
+  hasMore: boolean;
+  lastFetchedAt?: Date;
+  lastAttemptAt?: Date;
+  lastError?: string;
   cachedArticleCount: number;
-  cacheExpiresAt?: Date;
 }
 
-function utcDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function utcDayStart(date: Date): Date {
-  return new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
-  );
-}
-
-function defaultCacheTtlDays(): number {
-  return getServerEnv().NEWS_CACHE_TTL_DAYS ?? 5;
-}
-
-function defaultProviderEnabled(key: ExternalNewsProviderKey): boolean {
-  return key === "google-news" || getNewsProvider(key).isConfigured();
-}
-
-async function ensureProviderState(key: ExternalNewsProviderKey) {
-  await connectToDatabase();
-  const provider = getNewsProvider(key);
+function timezoneDay(timezone: string): string {
   try {
-    const state = await ExternalNewsProvider.findOneAndUpdate(
-      { key },
-      {
-        $setOnInsert: {
-          key,
-          enabled: defaultProviderEnabled(key),
-          dailyQuota: provider.defaultDailyQuota,
-          cacheTtlDays: defaultCacheTtlDays(),
-          nextPage: null,
-          hasMore: true,
-          seenCursors: [],
-          quotaDay: "",
-          requestsToday: 0,
-          creditsUsedToday: 0,
-        },
-      },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
-    )
-      .lean()
-      .exec();
-    if (!state) throw new Error(`Unable to initialize ${provider.name} state.`);
-    return state;
-  } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 11000
-    ) {
-      const state = await ExternalNewsProvider.findOne({ key }).lean().exec();
-      if (state) return state;
-    }
-    throw error;
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const value = (type: string) =>
+      parts.find((part) => part.type === type)?.value ?? "";
+    return `${value("year")}-${value("month")}-${value("day")}`;
+  } catch {
+    return new Date().toISOString().slice(0, 10);
   }
 }
 
-function toStateSnapshot(
-  state: Awaited<ReturnType<typeof ensureProviderState>>,
-): ProviderStateSnapshot {
-  const today = utcDay(new Date());
+function paidPlaceholder(value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    value.trim().toUpperCase() === "ONLY AVAILABLE IN PAID PLANS"
+  );
+}
+
+function textValue(value: unknown, maximum = 2000): string | null {
+  if (typeof value !== "string" || paidPlaceholder(value)) return null;
+  const clean = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, maximum) : null;
+}
+
+function jsonValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return JSON.stringify(
+      value
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => textValue(item, 200)!)
+        .filter(Boolean),
+    );
+  }
+  return "[]";
+}
+
+function objectJsonValue(value: unknown): string {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? JSON.stringify(value)
+    : "{}";
+}
+
+function parseDateValue(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function normalizeSlug(value: unknown): string | null {
+  const title = textValue(value, 220);
+  if (!title) return null;
+  return title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\p{Letter}\p{Number}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 180) || null;
+}
+
+function normalizeArticle(raw: unknown, fetchedAt: string) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const article = raw as Record<string, unknown>;
+  const link = textValue(article.link, 4096);
+  const title = textValue(article.title, 220);
+  if (!link || !title) return null;
+
+  let originalUrl: string;
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    originalUrl = url.toString();
+  } catch {
+    return null;
+  }
+
+  const articleId =
+    textValue(article.article_id, 240) ??
+    createHash("sha256").update(originalUrl).digest("hex");
+  const sourceName =
+    textValue(article.source_name, 160) ??
+    textValue(article.source_id, 160) ??
+    "NewsData.io";
+
   return {
-    key: state.key,
-    enabled: state.enabled,
-    dailyQuota: state.dailyQuota,
-    cacheTtlDays: state.cacheTtlDays,
-    nextPage: state.nextPage,
-    hasMore: state.hasMore,
-    requestsToday: state.quotaDay === today ? state.requestsToday : 0,
-    creditsUsedToday:
-      state.quotaDay === today ? state.creditsUsedToday : 0,
-    lastFetchedAt: state.lastFetchedAt,
-    lastAttemptAt: state.lastAttemptAt,
-    lastError: state.lastError,
+    id: randomUUID(),
+    articleId,
+    title,
+    slug: normalizeSlug(title),
+    link: originalUrl,
+    description: textValue(article.description, 400),
+    content: textValue(article.content, 10000),
+    keywords: jsonValue(article.keywords),
+    creator: jsonValue(article.creator),
+    language: textValue(article.language, 12),
+    country: jsonValue(article.country),
+    category: jsonValue(article.category),
+    datatype: textValue(article.datatype, 80),
+    pubDate: parseDateValue(article.pubDate),
+    pubDateTZ: textValue(article.pubDateTZ, 80),
+    fetchedAt,
+    imageUrl: textValue(article.image_url, 4096),
+    videoUrl: textValue(article.video_url, 4096),
+    sourceId: textValue(article.source_id, 160),
+    sourceName,
+    sourceUrl: textValue(article.source_url, 4096),
+    sourceIcon: textValue(article.source_icon, 4096),
+    sourcePriority:
+      typeof article.source_priority === "number"
+        ? article.source_priority
+        : null,
+    sentiment: textValue(article.sentiment, 80),
+    sentimentStats: objectJsonValue(article.sentiment_stats),
+    aiTag: jsonValue(article.ai_tag),
+    aiRegion: jsonValue(article.ai_region),
+    aiOrg: jsonValue(article.ai_org),
+    aiSummary: textValue(article.ai_summary, 400),
+    isDuplicate: article.duplicate === true || article.duplicate === 1 ? 1 : 0,
   };
 }
 
-export async function getExternalNewsProviderStatuses(): Promise<
-  ExternalNewsProviderStatus[]
-> {
-  const states = await Promise.all(
-    newsProviders.map((provider) => ensureProviderState(provider.key)),
-  );
-  const now = new Date();
-  const statuses = await Promise.all(
-    states.map(async (state) => {
-      const [cachedArticleCount, oldestExpiry] = await Promise.all([
-        ExternalNewsArticle.countDocuments({
-          provider: state.key,
-          expiresAt: { $gt: now },
-        }),
-        ExternalNewsArticle.findOne({
-          provider: state.key,
-          expiresAt: { $gt: now },
-        })
-          .select("expiresAt")
-          .sort({ expiresAt: 1 })
-          .lean()
-          .exec(),
-      ]);
-      return {
-        ...getNewsProvider(state.key).getStatus(toStateSnapshot(state)),
-        cachedArticleCount,
-        cacheExpiresAt: oldestExpiry?.expiresAt,
-      };
-    }),
-  );
-  return statuses;
+function acquireSyncLock(): string | null {
+  if (syncRunning) return null;
+  syncRunning = true;
+  const db = getExternalNewsDatabase();
+  const token = randomUUID();
+  const acquire = db.transaction(() => {
+    const now = new Date();
+    const lockUntil = getMeta("sync_locked_until");
+    if (lockUntil && new Date(lockUntil).getTime() > now.getTime()) return false;
+    setMeta("sync_lock_token", token);
+    setMeta("sync_locked_until", new Date(now.getTime() + 300_000).toISOString());
+    return true;
+  });
+  if (!acquire.immediate()) {
+    syncRunning = false;
+    return null;
+  }
+  return token;
 }
 
-function makeErrorMessage(error: unknown, key: ExternalNewsProviderKey): string {
-  const message =
-    error instanceof Error ? error.message : "The provider request failed.";
-  const apiKey = key === "newsdata" ? getServerEnv().NEWSDATA_API_KEY : undefined;
-  return (apiKey ? message.replaceAll(apiKey, "[redacted]") : message).slice(
-    0,
-    1000,
-  );
+function releaseSyncLock(token: string): void {
+  const db = getExternalNewsDatabase();
+  const release = db.transaction(() => {
+    if (getMeta("sync_lock_token") !== token) return;
+    setMeta("sync_locked_until", new Date(0).toISOString());
+    db.prepare("DELETE FROM external_news_meta WHERE key = 'sync_lock_token'").run();
+  });
+  release.immediate();
+  syncRunning = false;
 }
 
-async function releaseProviderLock(
-  key: ExternalNewsProviderKey,
-  lockToken: string,
-  error?: string,
-): Promise<void> {
-  await ExternalNewsProvider.updateOne(
-    { key, lockToken },
-    {
-      $set: { lockedUntil: new Date(0), ...(error ? { lastError: error } : {}) },
-      $unset: { lockToken: 1 },
-    },
-  ).exec();
+function effectiveDailyLimit(): number {
+  const configured = Number.parseInt(process.env.NEWSDATA_DAILY_LIMIT ?? "", 10);
+  const dailyLimit = Number.isInteger(configured) && configured > 0
+    ? Math.min(configured, 200)
+    : 200;
+  return dailyLimit;
 }
 
-async function recordApiUsage(
-  key: ExternalNewsProviderKey,
-  periodStart: Date,
-  outcome: "success" | "failure",
-  reservedCredits: number,
-  actualCredits = reservedCredits,
-): Promise<void> {
-  const increments =
-    outcome === "success"
-      ? { successes: 1, credits: actualCredits - reservedCredits }
-      : { failures: 1 };
-  await ApiUsage.updateOne(
-    { provider: key, endpoint: "fetch", periodStart },
-    {
-      $setOnInsert: { provider: key, endpoint: "fetch", periodStart },
-      $inc: increments,
-      $set: { lastRequestedAt: new Date() },
-    },
-    { upsert: true },
-  ).exec();
+function resetQuotaIfNeeded(day: string): { requests: number; limit: number } {
+  const quotaDay = getMeta("quota_day");
+  if (quotaDay !== day) {
+    setMeta("quota_day", day);
+    setMeta("requests_day_count", "0");
+  }
+  const requests = Number(getMeta("requests_day_count") ?? 0);
+  const limit = effectiveDailyLimit();
+  setMeta("effective_daily_limit", String(limit));
+  return { requests, limit };
 }
 
-async function storeArticles(
-  key: ExternalNewsProviderKey,
-  articles: unknown[],
-  fetchedAt: Date,
-  cacheTtlDays: number,
-): Promise<{ insertedCount: number; duplicateCount: number; rejectedCount: number }> {
-  const provider = getNewsProvider(key);
-  const expiresAt = getExternalNewsExpiry(fetchedAt, cacheTtlDays);
+function storeArticles(articles: unknown[], fetchedAt: string) {
+  const db = getExternalNewsDatabase();
+  const insert = db.prepare(`
+    INSERT INTO external_articles (
+      id, articleId, title, slug, link, description, content, keywords, creator,
+      language, country, category, datatype, pubDate, pubDateTZ, fetchedAt,
+      imageUrl, videoUrl, sourceId, sourceName, sourceUrl, sourceIcon,
+      sourcePriority, sentiment, sentimentStats, aiTag, aiRegion, aiOrg,
+      aiSummary, isDuplicate, createdAt, updatedAt
+    ) VALUES (
+      @id, @articleId, @title, @slug, @link, @description, @content, @keywords, @creator,
+      @language, @country, @category, @datatype, @pubDate, @pubDateTZ, @fetchedAt,
+      @imageUrl, @videoUrl, @sourceId, @sourceName, @sourceUrl, @sourceIcon,
+      @sourcePriority, @sentiment, @sentimentStats, @aiTag, @aiRegion, @aiOrg,
+      @aiSummary, @isDuplicate, @createdAt, @updatedAt
+    )
+    ON CONFLICT(articleId) DO UPDATE SET
+      title = CASE WHEN excluded.title IS NULL THEN external_articles.title ELSE excluded.title END,
+      description = CASE WHEN excluded.description IS NULL THEN external_articles.description ELSE excluded.description END,
+      content = CASE WHEN excluded.content IS NULL THEN external_articles.content ELSE excluded.content END,
+      keywords = CASE WHEN excluded.keywords = '[]' THEN external_articles.keywords ELSE excluded.keywords END,
+      creator = CASE WHEN excluded.creator = '[]' THEN external_articles.creator ELSE excluded.creator END,
+      language = COALESCE(excluded.language, external_articles.language),
+      country = CASE WHEN excluded.country = '[]' THEN external_articles.country ELSE excluded.country END,
+      category = CASE WHEN excluded.category = '[]' THEN external_articles.category ELSE excluded.category END,
+      pubDate = COALESCE(excluded.pubDate, external_articles.pubDate),
+      imageUrl = COALESCE(excluded.imageUrl, external_articles.imageUrl),
+      videoUrl = COALESCE(excluded.videoUrl, external_articles.videoUrl),
+      sourceName = COALESCE(excluded.sourceName, external_articles.sourceName),
+      sourceIcon = COALESCE(excluded.sourceIcon, external_articles.sourceIcon),
+      sentimentStats = CASE WHEN excluded.sentimentStats = '{}' THEN external_articles.sentimentStats ELSE excluded.sentimentStats END,
+      aiSummary = COALESCE(excluded.aiSummary, external_articles.aiSummary),
+      fetchedAt = excluded.fetchedAt,
+      updatedAt = excluded.updatedAt
+  `);
+
   let insertedCount = 0;
   let duplicateCount = 0;
   let rejectedCount = 0;
-
-  for (const rawArticle of articles) {
-    const article = provider.normalizeArticle(rawArticle);
-    if (!article) {
-      rejectedCount += 1;
-      continue;
-    }
-
-    try {
-      const result = await ExternalNewsArticle.updateOne(
-        { normalizedUrlHash: article.normalizedUrlHash },
-        {
-          $setOnInsert: {
-            provider: key,
-            providerArticleId: article.articleId,
-            normalizedUrlHash: article.normalizedUrlHash,
-            originalUrl: article.originalUrl,
-            title: article.title,
-            summary: article.summary,
-            sourceName: article.sourceName,
-            language: article.language,
-            categories: article.categories,
-            publishedAt: article.publishedAt,
-            fetchedAt,
-            expiresAt,
-          },
-        },
-        { upsert: true },
-      ).exec();
-      if (result.upsertedCount) insertedCount += 1;
-      else duplicateCount += 1;
-    } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === 11000
-      ) {
-        duplicateCount += 1;
+  const transaction = db.transaction((items: unknown[]) => {
+    for (const raw of items) {
+      const article = normalizeArticle(raw, fetchedAt);
+      if (!article) {
+        rejectedCount++;
         continue;
       }
-      throw error;
+      const existed = db.prepare("SELECT 1 FROM external_articles WHERE articleId = ?")
+        .get(article.articleId);
+      const result = insert.run({
+        ...article,
+        createdAt: fetchedAt,
+        updatedAt: fetchedAt,
+      });
+      if (existed) duplicateCount++;
+      else if (result.changes > 0) insertedCount++;
     }
+  });
+  transaction(articles);
+
+  const maximum = getExternalNewsMaxStorage();
+  const retained = db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number };
+  if (retained.total > maximum) {
+    const excess = retained.total - maximum;
+    db.prepare(`
+      DELETE FROM external_articles
+      WHERE id IN (
+        SELECT id FROM external_articles
+        ORDER BY COALESCE(pubDate, fetchedAt) ASC, fetchedAt ASC
+        LIMIT ?
+      )
+    `).run(excess);
   }
+
   return { insertedCount, duplicateCount, rejectedCount };
 }
 
-export async function fetchExternalNewsBatch(
-  key: ExternalNewsProviderKey,
-  mode: "next" | "refresh" = "next",
+export async function syncExternalNews(
+  mode: "refresh" | "next" = "refresh",
+  options: { bypassMinimumInterval?: boolean } = {},
 ) {
-  const initialState = await ensureProviderState(key);
-  const provider = getNewsProvider(key);
-  if (!initialState.enabled) {
-    throw new ApiError(`${provider.name} is disabled.`, 409);
-  }
-  if (!provider.isConfigured()) {
-    throw new ApiError(`${provider.name} is not configured.`, 409);
-  }
-  if (mode === "next" && !initialState.hasMore) {
-    throw new ApiError(`${provider.name} has no more pages to fetch.`, 409);
+  const lockToken = acquireSyncLock();
+  if (!lockToken) {
+    throw new ApiError("External news synchronization is already running.", 409);
   }
 
-  const lockToken = randomUUID();
+  const apiKey = process.env.NEWSDATA_API_KEY?.trim();
+  if (!apiKey) {
+    releaseSyncLock(lockToken);
+    setMeta("last_sync_status", "error");
+    setMeta("last_api_error", "NEWSDATA_API_KEY is not configured.");
+    throw new ApiError("NEWSDATA_API_KEY is not configured.", 503);
+  }
+
   const now = new Date();
-  const state = await ExternalNewsProvider.findOneAndUpdate(
-    {
-      key,
-      enabled: true,
-      $or: [{ lockedUntil: { $exists: false } }, { lockedUntil: { $lte: now } }],
-    },
-    {
-      $set: {
-        lockToken,
-        lockedUntil: new Date(now.getTime() + LOCK_DURATION_MS),
-      },
-    },
-    { new: true },
-  )
-    .select("+lockToken")
-    .lean()
-    .exec();
-
-  if (!state) {
-    throw new ApiError(`${provider.name} is already being fetched.`, 409);
-  }
-  if (mode === "next" && !state.hasMore) {
-    await releaseProviderLock(key, lockToken);
-    throw new ApiError(`${provider.name} has no more pages to fetch.`, 409);
-  }
-
-  const today = utcDay(now);
-  const isSameQuotaDay = state.quotaDay === today;
-  const requestsToday = isSameQuotaDay ? state.requestsToday : 0;
-  const creditsUsedToday = isSameQuotaDay ? state.creditsUsedToday : 0;
-  const quotaReservation = reserveProviderQuota(
-    provider,
-    state.dailyQuota,
-    requestsToday,
-    creditsUsedToday,
-    EXTERNAL_NEWS_BATCH_SIZE,
-  );
-  if (!quotaReservation.allowed) {
-    await releaseProviderLock(key, lockToken);
-    throw new ApiError(
-      `${provider.name} daily quota is exhausted or below the 10-article batch size.`,
-      409,
-    );
-  }
-
-  const reservedCredits = quotaReservation.creditsReserved;
-  const currentCursor = mode === "refresh" ? null : state.nextPage;
-  const previousCursors = mode === "refresh" ? [] : state.seenCursors;
-
-  if (currentCursor && previousCursors.includes(currentCursor)) {
-    await ExternalNewsProvider.updateOne(
-      { key, lockToken },
-      {
-        $set: {
-          hasMore: false,
-          nextPage: null,
-          lastError: "Repeated pagination cursor detected; fetching stopped.",
-        },
-      },
-    ).exec();
-    await releaseProviderLock(key, lockToken);
-    throw new ApiError(
-      `${provider.name} pagination stopped after a repeated cursor.`,
-      409,
-    );
-  }
+  const timezone = process.env.EXTERNAL_NEWS_TIMEZONE?.trim() || "Asia/Dhaka";
+  const day = timezoneDay(timezone);
+  const quota = resetQuotaIfNeeded(day);
+  const lastAttempt = getMeta("last_attempt_at");
+  const interval = Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10);
+  const minimumInterval =
+    (Number.isInteger(interval) && interval >= 0 ? interval : 300) * 1000;
   if (
-    previousCursors.length >= MAX_SEEN_CURSORS &&
-    mode !== "refresh"
+    !options.bypassMinimumInterval &&
+    lastAttempt &&
+    now.getTime() - new Date(lastAttempt).getTime() < minimumInterval
   ) {
-    await ExternalNewsProvider.updateOne(
-      { key, lockToken },
-      {
-        $set: {
-          hasMore: false,
-          nextPage: null,
-          lastError: "Pagination safety limit reached; fetching stopped.",
-        },
-      },
-    ).exec();
-    await releaseProviderLock(key, lockToken);
-    throw new ApiError(
-      `${provider.name} pagination safety limit reached.`,
-      409,
-    );
+    releaseSyncLock(lockToken);
+    throw new ApiError("Minimum synchronization interval has not elapsed.", 409);
+  }
+  if (quota.requests >= quota.limit) {
+    releaseSyncLock(lockToken);
+    setMeta("last_sync_status", "quota-exhausted");
+    setMeta("last_api_error", "Daily API quota exhausted.");
+    throw new ApiError("Daily API quota exhausted.", 429);
   }
 
-  await ExternalNewsProvider.updateOne(
-    { key, lockToken },
-    {
-      $set: {
-        quotaDay: today,
-        requestsToday: quotaReservation.requestsToday,
-        creditsUsedToday: quotaReservation.creditsUsedToday,
-        lastAttemptAt: now,
-      },
-    },
-  ).exec();
+  const nextAllowed = getMeta("next_allowed_at");
+  if (nextAllowed && new Date(nextAllowed).getTime() > now.getTime()) {
+    releaseSyncLock(lockToken);
+    throw new ApiError("Temporary provider backoff is active.", 429);
+  }
 
-  const periodStart = utcDayStart(now);
+  const savedNextPage = getMeta("provider_next_page");
+  const url = new URL("https://newsdata.io/api/1/latest");
+  url.searchParams.set("apikey", apiKey);
+  url.searchParams.set("language", "bn");
+  url.searchParams.set("country", "bd");
+  url.searchParams.set("size", String(EXTERNAL_NEWS_BATCH_SIZE));
+  if (mode === "next" && savedNextPage) url.searchParams.set("page", savedNextPage);
+
+  setMeta("last_attempt_at", now.toISOString());
+  setMeta("requests_day_count", String(quota.requests + 1));
+
   try {
-    await ApiUsage.updateOne(
-      { provider: key, endpoint: "fetch", periodStart },
-      {
-        $setOnInsert: { provider: key, endpoint: "fetch", periodStart },
-        $inc: { requests: 1, credits: reservedCredits },
-        $set: { lastRequestedAt: now },
-      },
-      { upsert: true },
-    ).exec();
-
-    const result = await provider.fetchNews(
-      currentCursor,
-      EXTERNAL_NEWS_BATCH_SIZE,
-    );
-    const nextPage = provider.getNextPage(result);
-    const repeatedNextPage =
-      nextPage !== null &&
-      (nextPage === currentCursor || previousCursors.includes(nextPage));
-    const fetchedAt = new Date();
-    const stored = await storeArticles(
-      key,
-      result.articles,
-      fetchedAt,
-      state.cacheTtlDays,
-    );
-
-    const seenCursors = [
-      ...previousCursors,
-      ...(currentCursor ? [currentCursor] : []),
-    ].slice(-MAX_SEEN_CURSORS);
-    const stateUpdate = await ExternalNewsProvider.updateOne(
-      { key, lockToken },
-      {
-        $set: {
-          nextPage: repeatedNextPage ? null : nextPage,
-          hasMore: !repeatedNextPage && nextPage !== null,
-          seenCursors,
-          lastFetchedAt: fetchedAt,
-          lockedUntil: new Date(0),
-          ...(repeatedNextPage
-            ? {
-                lastError:
-                  "Repeated pagination cursor detected; fetching stopped.",
-              }
-            : {}),
-        },
-        $unset: {
-          lockToken: 1,
-          ...(repeatedNextPage ? {} : { lastError: 1 }),
-        },
-      },
-    ).exec();
-    if (stateUpdate.matchedCount !== 1) {
-      throw new Error(`${provider.name} fetch lock expired before completion.`);
-    }
-
-    const actualCredits =
-      provider.defaultDailyQuota === null
-        ? 0
-        : result.articles.length;
-    if (actualCredits < reservedCredits) {
-      await ExternalNewsProvider.updateOne(
-        { key, quotaDay: today },
-        { $inc: { creditsUsedToday: actualCredits - reservedCredits } },
-      ).exec();
-    }
-    await recordApiUsage(
-      key,
-      periodStart,
-      "success",
-      reservedCredits,
-      actualCredits,
-    ).catch((usageError: unknown) => {
-      console.error("[external-news] Unable to record successful provider usage", {
-        provider: key,
-        error: usageError,
-      });
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
     });
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(`NewsData.io returned HTTP ${response.status}.`);
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("NewsData.io returned an invalid response.");
+    }
+    const result = payload as Record<string, unknown>;
+    if (result.status === "error") {
+      throw new Error(textValue(result.message, 400) ?? "NewsData.io request failed.");
+    }
+    if (!Array.isArray(result.results)) {
+      throw new Error("NewsData.io response contained no valid results array.");
+    }
+
+    const fetchedAt = new Date().toISOString();
+    const stored = storeArticles(result.results, fetchedAt);
+    const nextPage =
+      typeof result.nextPage === "string" && result.nextPage.trim()
+        ? result.nextPage.trim()
+        : null;
+    setMeta("provider_next_page", nextPage ?? "");
+    setMeta("last_successful_sync", fetchedAt);
+    setMeta("last_sync_status", "success");
+    setMeta("last_api_error", "");
+    setMeta("next_allowed_at", "");
+    setMeta("consecutive_failures", "0");
 
     return {
-      provider: key,
-      fetchedCount: result.articles.length,
+      provider: "newsdata",
+      fetchedCount: result.results.length,
+      nextPage,
+      hasMore: Boolean(nextPage),
       ...stored,
-      nextPage: repeatedNextPage ? null : nextPage,
-      hasMore: !repeatedNextPage && nextPage !== null,
-      warning: repeatedNextPage
-        ? "Repeated pagination cursor detected; fetching stopped."
-        : undefined,
     };
   } catch (error) {
-    const message = makeErrorMessage(error, key);
-    await ExternalNewsProvider.updateOne(
-      { key, lockToken },
-      { $set: { lastError: message } },
-    ).exec();
-    await recordApiUsage(key, periodStart, "failure", reservedCredits).catch(
-      (usageError: unknown) => {
-        console.error("[external-news] Unable to record failed provider usage", {
-          provider: key,
-          error: usageError,
-        });
-      },
+    const rawMessage = error instanceof Error ? error.message : "NewsData.io request failed.";
+    const safeMessage = apiKey
+      ? rawMessage.replaceAll(apiKey, "[redacted]").slice(0, 1000)
+      : rawMessage.slice(0, 1000);
+    const failures = Number(getMeta("consecutive_failures") ?? 0) + 1;
+    const backoffSeconds = Math.min(3600, 300 * 2 ** Math.min(failures - 1, 4));
+    setMeta("consecutive_failures", String(failures));
+    setMeta(
+      "next_allowed_at",
+      new Date(Date.now() + backoffSeconds * 1000).toISOString(),
     );
-    await releaseProviderLock(key, lockToken, message);
-    console.error("[external-news] Provider fetch failed", {
-      provider: key,
-      error: message,
-    });
-    throw new Error(message);
+    setMeta("last_sync_status", "error");
+    setMeta("last_api_error", safeMessage);
+    console.error("[external-news] Synchronization failed", safeMessage);
+    throw new ApiError(safeMessage, 502);
+  } finally {
+    releaseSyncLock(lockToken);
   }
-}
-
-export async function fetchExternalNewsOnCacheMiss(
-  key: ExternalNewsProviderKey,
-) {
-  const state = await ensureProviderState(key);
-  const provider = getNewsProvider(key);
-  if (!state.enabled || !provider.isConfigured()) return null;
-
-  const now = new Date();
-  if (
-    state.lastAttemptAt &&
-    now.getTime() - state.lastAttemptAt.getTime() < CRON_MIN_INTERVAL_MS
-  ) {
-    return null;
-  }
-  const sameQuotaDay = state.quotaDay === utcDay(now);
-  const quotaReservation = reserveProviderQuota(
-    provider,
-    state.dailyQuota,
-    sameQuotaDay ? state.requestsToday : 0,
-    sameQuotaDay ? state.creditsUsedToday : 0,
-    EXTERNAL_NEWS_BATCH_SIZE,
-  );
-  if (!quotaReservation.allowed) return null;
-
-  try {
-    return await fetchExternalNewsBatch(
-      key,
-      state.hasMore ? "next" : "refresh",
-    );
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) return null;
-    return {
-      provider: key,
-      error: makeErrorMessage(error, key),
-    };
-  }
-}
-
-const providerSettingsSchema = z.object({
-  enabled: z.boolean(),
-  dailyQuota: z.number().int().min(1).max(200).nullable(),
-  cacheTtlDays: z.number().int().min(3).max(7),
-});
-
-export async function updateExternalNewsProviderSettings(
-  key: ExternalNewsProviderKey,
-  input: unknown,
-) {
-  const provider = getNewsProvider(key);
-  const settings = providerSettingsSchema.parse(input);
-  if (provider.defaultDailyQuota === null && settings.dailyQuota !== null) {
-    throw new Error(`${provider.name} does not use a daily credit quota.`);
-  }
-  if (provider.defaultDailyQuota !== null && settings.dailyQuota === null) {
-    throw new Error(`${provider.name} requires a daily quota.`);
-  }
-
-  await ensureProviderState(key);
-  await ExternalNewsProvider.updateOne(
-    { key },
-    {
-      $set: {
-        enabled: settings.enabled,
-        dailyQuota: settings.dailyQuota,
-        cacheTtlDays: settings.cacheTtlDays,
-      },
-    },
-  ).exec();
-}
-
-export async function clearExpiredExternalNewsCache(
-  key?: ExternalNewsProviderKey,
-) {
-  await connectToDatabase();
-  const result = await ExternalNewsArticle.deleteMany({
-    expiresAt: { $lte: new Date() },
-    ...(key ? { provider: key } : {}),
-  }).exec();
-  return { deletedCount: result.deletedCount };
 }
 
 export async function fetchScheduledExternalNews() {
-  const statuses = await getExternalNewsProviderStatuses();
-  const now = Date.now();
-  const results: Array<
-    | { provider: ExternalNewsProviderKey; skipped: string }
-    | Awaited<ReturnType<typeof fetchExternalNewsBatch>>
-    | { provider: ExternalNewsProviderKey; error: string }
-  > = [];
+  return syncExternalNews("refresh");
+}
 
-  for (const status of statuses) {
-    if (!status.enabled || !status.isConfigured) {
-      results.push({ provider: status.key, skipped: "Provider unavailable." });
-      continue;
-    }
-    if (
-      status.lastAttemptAt &&
-      now - status.lastAttemptAt.getTime() < CRON_MIN_INTERVAL_MS
-    ) {
-      results.push({ provider: status.key, skipped: "Fetch interval not elapsed." });
-      continue;
-    }
-    if (status.remainingCredits !== null && status.remainingCredits < EXTERNAL_NEWS_BATCH_SIZE) {
-      results.push({ provider: status.key, skipped: "Daily quota exhausted." });
-      continue;
-    }
+export async function getExternalNewsProviderStatuses() {
+  const db = getExternalNewsDatabase();
+  const count = (db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number }).total;
+  const quotaDay = timezoneDay(process.env.EXTERNAL_NEWS_TIMEZONE?.trim() || "Asia/Dhaka");
+  const storedDay = getMeta("quota_day");
+  const requestsToday =
+    storedDay === quotaDay ? Number(getMeta("requests_day_count") ?? 0) : 0;
+  const limit = effectiveDailyLimit();
+  const configured = Boolean(process.env.NEWSDATA_API_KEY?.trim());
+  return [
+    {
+      key: "newsdata" as const,
+      name: "NewsData.io",
+      enabled: configured,
+      isConfigured: configured,
+      dailyQuota: limit,
+      requestsToday,
+      creditsUsedToday: requestsToday,
+      remainingCredits: Math.max(0, limit - requestsToday),
+      cacheTtlDays: 5,
+      hasMore: Boolean(getMeta("provider_next_page")),
+      lastFetchedAt: getMeta("last_successful_sync")
+        ? new Date(getMeta("last_successful_sync")!)
+        : undefined,
+      lastAttemptAt: getMeta("last_attempt_at")
+        ? new Date(getMeta("last_attempt_at")!)
+        : undefined,
+      lastError: getMeta("last_api_error") || undefined,
+      cachedArticleCount: count,
+    },
+  ];
+}
 
-    try {
-      results.push(
-        await fetchExternalNewsBatch(
-          status.key,
-          status.hasMore ? "next" : "refresh",
-        ),
-      );
-    } catch (error) {
-      results.push({
-        provider: status.key,
-        error: makeErrorMessage(error, status.key),
-      });
-    }
-  }
-  return results;
+export function deleteExternalNewsArticle(articleId: string): void {
+  const result = getExternalNewsDatabase()
+    .prepare("DELETE FROM external_articles WHERE articleId = ?")
+    .run(articleId);
+  if (result.changes !== 1) throw new ApiError("External article not found.", 404);
 }

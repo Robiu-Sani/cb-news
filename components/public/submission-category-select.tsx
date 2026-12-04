@@ -24,7 +24,7 @@ export function SubmissionCategorySelect({
       <label className="text-sm font-bold">
         বিভাগ
         <select
-          className="mt-2 h-11 w-full rounded-lg border bg-card px-3"
+          className="mt-2 h-11 w-full rounded border bg-card px-3"
           name="category"
           required
           value={categoryId}
@@ -43,7 +43,7 @@ export function SubmissionCategorySelect({
       <label className="text-sm font-bold">
         উপবিভাগ (ঐচ্ছিক)
         <select
-          className="mt-2 h-11 w-full rounded-lg border bg-card px-3"
+          className="mt-2 h-11 w-full rounded border bg-card px-3"
           name="subCategory"
           disabled={!categoryId || subcategories.length === 0}
           defaultValue=""

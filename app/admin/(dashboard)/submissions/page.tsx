@@ -9,7 +9,7 @@ import {
   updateApprovedSubmission,
   updateSubmissionWorkflowSettings,
 } from "@/app/admin/submission-actions";
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { hasPermission, type UserRole } from "@/lib/permissions";
 import { canPublishSubmission } from "@/lib/submissions/workflow";
@@ -84,8 +84,8 @@ export default async function AdminSubmissionsPage({
         </p>
       </header>
 
-      {dbUser.role === "super-admin" ? (
-        <section className="mb-6 rounded-xl border bg-card p-5">
+      {dbUser.role === "admin" ? (
+        <section className="mb-6 rounded border bg-card p-5">
           <h2 className="font-semibold">Workflow requirements</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Defaults enforce moderator approval followed by editor publication.
@@ -107,7 +107,7 @@ export default async function AdminSubmissionsPage({
               />
               Require editor publication
             </label>
-            <button className="rounded-md border px-4 py-2 text-sm">Save workflow</button>
+            <button className="rounded border px-4 py-2 text-sm">Save workflow</button>
           </form>
         </section>
       ) : null}
@@ -134,7 +134,7 @@ export default async function AdminSubmissionsPage({
               (item) => item._id.toString() === submission.subCategory?.toString(),
             );
             return (
-            <article className="rounded-xl border bg-card p-5" key={submission._id.toString()}>
+            <article className="rounded border bg-card p-5" key={submission._id.toString()}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold">{submission.title}</h2>
@@ -143,7 +143,7 @@ export default async function AdminSubmissionsPage({
                     {submission.reviewer ? ` · reviewer ${submission.reviewer.toString()}` : ""}
                   </p>
                 </div>
-                <span className="rounded-full border px-3 py-1 text-xs">{submission.status}</span>
+                <span className="rounded border px-3 py-1 text-xs">{submission.status}</span>
               </div>
               <p className="mt-4 text-sm leading-6">{submission.description}</p>
               <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
@@ -156,7 +156,7 @@ export default async function AdminSubmissionsPage({
               </div>
               <details className="mt-4">
                 <summary className="cursor-pointer text-sm font-semibold">Read submission</summary>
-                <div className="mt-3 whitespace-pre-wrap rounded-lg bg-secondary/50 p-4 text-sm leading-7">
+                <div className="mt-3 whitespace-pre-wrap rounded bg-secondary/50 p-4 text-sm leading-7">
                   {submission.content}
                 </div>
               </details>
@@ -176,25 +176,25 @@ export default async function AdminSubmissionsPage({
                 <p className="mt-3 text-sm"><strong>Additional information:</strong> {submission.additionalInfo}</p>
               ) : null}
               {["approved", "accepted"].includes(submission.status) &&
-              ["editor", "admin", "super-admin"].includes(dbUser.role) ? (
+              ["admin"].includes(dbUser.role) ? (
                 <details className="mt-4">
                   <summary className="cursor-pointer text-sm font-semibold">Edit approved submission</summary>
                   <form action={updateApprovedSubmission.bind(null, submission._id.toString())} className="mt-3 grid gap-3">
                     <label className="grid gap-1 text-sm">
                       Title
-                      <input className="rounded-md border bg-background px-3 py-2" name="title" defaultValue={submission.title} required minLength={5} maxLength={220} />
+                      <input className="rounded border bg-background px-3 py-2" name="title" defaultValue={submission.title} required minLength={5} maxLength={220} />
                     </label>
                     <label className="grid gap-1 text-sm">
                       Summary
-                      <textarea className="rounded-md border bg-background px-3 py-2" name="description" defaultValue={submission.description} required minLength={20} maxLength={600} rows={2} />
+                      <textarea className="rounded border bg-background px-3 py-2" name="description" defaultValue={submission.description} required minLength={20} maxLength={600} rows={2} />
                     </label>
                     <label className="grid gap-1 text-sm">
                       Article content
-                      <textarea className="rounded-md border bg-background px-3 py-2" name="content" defaultValue={submission.content} required minLength={50} maxLength={50000} rows={8} />
+                      <textarea className="rounded border bg-background px-3 py-2" name="content" defaultValue={submission.content} required minLength={50} maxLength={50000} rows={8} />
                     </label>
                     <label className="grid gap-1 text-sm">
                       Category
-                      <select className="rounded-md border bg-background px-3 py-2" name="category" defaultValue={submission.category?.toString() ?? ""} required>
+                      <select className="rounded border bg-background px-3 py-2" name="category" defaultValue={submission.category?.toString() ?? ""} required>
                         <option value="" disabled>Select a category</option>
                         {categories.map((category) => (
                           <option key={category._id.toString()} value={category._id.toString()}>
@@ -203,12 +203,12 @@ export default async function AdminSubmissionsPage({
                         ))}
                       </select>
                     </label>
-                    <button className="w-fit rounded-md border px-3 py-2 text-xs font-semibold">Save editorial changes</button>
+                    <button className="w-fit rounded border px-3 py-2 text-xs font-semibold">Save editorial changes</button>
                   </form>
                 </details>
               ) : null}
               {submission.reviewerNotes ? (
-                <p className="mt-3 rounded-lg border p-3 text-sm"><strong>Latest review note:</strong> {submission.reviewerNotes}</p>
+                <p className="mt-3 rounded border p-3 text-sm"><strong>Latest review note:</strong> {submission.reviewerNotes}</p>
               ) : null}
 
               <section className="mt-5 border-t pt-4">
@@ -227,7 +227,7 @@ export default async function AdminSubmissionsPage({
 
               <div className="mt-5 flex flex-wrap gap-2 border-t pt-4">
                 {["pending", "needs-correction"].includes(submission.status) &&
-                ["moderator", "admin", "super-admin"].includes(dbUser.role) ? (
+                ["admin"].includes(dbUser.role) ? (
                   <ActionForm
                     action={startSubmissionReview.bind(null, submission._id.toString())}
                     button="Start review"
@@ -235,7 +235,7 @@ export default async function AdminSubmissionsPage({
                   />
                 ) : null}
                 {["pending", "reviewing"].includes(submission.status) &&
-                ["moderator", "admin", "super-admin"].includes(dbUser.role) ? (
+                ["admin"].includes(dbUser.role) ? (
                   <>
                     <ActionForm
                       action={approveSubmission.bind(null, submission._id.toString())}
@@ -268,7 +268,7 @@ export default async function AdminSubmissionsPage({
                   />
                 ) : null}
                 {submission.createdNews ? (
-                  <Link className="rounded-md border px-3 py-2 text-xs" href={`/news/reader-submission-${submission._id.toString()}`}>
+                  <Link className="rounded border px-3 py-2 text-xs" href={`/news/reader-submission-${submission._id.toString()}`}>
                     Open published article
                   </Link>
                 ) : null}
@@ -278,7 +278,7 @@ export default async function AdminSubmissionsPage({
           })}
         </div>
       ) : (
-        <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
+        <p className="rounded border p-8 text-center text-sm text-muted-foreground">
           No submissions match this status.
         </p>
       )}
@@ -301,9 +301,9 @@ function ActionForm({
     <form action={action} className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-xs text-muted-foreground">
         {noteLabel}
-        <input className="h-9 w-48 rounded-md border bg-background px-2 text-foreground" name="note" maxLength={3000} required={required} />
+        <input className="h-9 w-48 rounded border bg-background px-2 text-foreground" name="note" maxLength={3000} required={required} />
       </label>
-      <button className="h-9 rounded-md border px-3 text-xs font-semibold">{button}</button>
+      <button className="h-9 rounded border px-3 text-xs font-semibold">{button}</button>
     </form>
   );
 }
@@ -318,7 +318,7 @@ function StatusLink({
   label: string;
 }) {
   return (
-    <Link className={`rounded-full border px-3 py-1.5 text-xs ${active ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`} href={href}>
+    <Link className={`rounded border px-3 py-1.5 text-xs ${active ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`} href={href}>
       {label}
     </Link>
   );

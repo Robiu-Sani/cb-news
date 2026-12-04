@@ -1,239 +1,315 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { externalNewsProviderCatalog } from "@/lib/external-news/catalog";
-import type { ExternalNewsListItem } from "@/repositories/external-news";
+import type {
+  ExternalNewsKeyword,
+  ExternalNewsListItem,
+} from "@/repositories/external-news";
 
-const pageSize = 8;
-
-function formatPublishedAt(value: Date | string): string {
+function formatPublishedAt(value: string | null): string {
+  if (!value) return "";
   return new Intl.DateTimeFormat("bn-BD", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
 }
 
+function NewsChoice({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: ExternalNewsListItem;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      aria-pressed={selected}
+      className={`flex w-full items-center gap-3 rounded border p-2 text-left transition-colors ${
+        selected
+          ? "border-blue-700 bg-blue-50 dark:bg-blue-950"
+          : "border-border bg-card hover:border-blue-300 dark:hover:border-blue-700"
+      }`}
+      onClick={onSelect}
+      type="button"
+    >
+      {item.imageUrl ? (
+        // Provider image hosts are dynamic; defer loading these thumbnails.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          alt=""
+          className="aspect-[4/3] w-16 shrink-0 rounded object-cover"
+          loading="lazy"
+          src={item.imageUrl}
+        />
+      ) : (
+        <span className="grid aspect-[4/3] w-16 shrink-0 place-items-center rounded bg-blue-50 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+          সংবাদ
+        </span>
+      )}
+      <span className="min-w-0">
+        <span className="block line-clamp-2 text-sm font-bold leading-5">{item.title}</span>
+        <span className="mt-1 block truncate text-xs text-muted-foreground">
+          {item.sourceName ?? "NewsData.io"}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function MoreNewsCard({ item }: { item: ExternalNewsListItem }) {
+  return (
+    <article className="flex overflow-hidden rounded border bg-card">
+      {item.imageUrl ? (
+        // Provider image hosts are dynamic; defer loading these thumbnails.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          alt=""
+          className="aspect-[4/3] w-28 shrink-0 self-center object-cover sm:w-36"
+          loading="lazy"
+          src={item.imageUrl}
+        />
+      ) : (
+        <span className="grid aspect-[4/3] w-28 shrink-0 self-center place-items-center bg-blue-50 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300 sm:w-36">
+          সংবাদ
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col justify-center p-3">
+        <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+          {item.sourceName ?? "NewsData.io"}
+        </p>
+        <h3 className="mt-1 line-clamp-2 font-bold leading-5">
+          <Link
+            className="hover:text-blue-700 dark:hover:text-blue-300"
+            href={`/external-news/${encodeURIComponent(item.articleId)}`}
+          >
+            {item.title}
+          </Link>
+        </h3>
+        {item.pubDate ? (
+          <time className="mt-2 text-xs text-muted-foreground" dateTime={item.pubDate}>
+            {formatPublishedAt(item.pubDate)}
+          </time>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 export function ExternalNewsSection({
   initialItems,
-  initialCursor,
+  recommendedKeywords,
 }: {
   initialItems: ExternalNewsListItem[];
-  initialCursor: string | null;
+  recommendedKeywords: ExternalNewsKeyword[];
 }) {
-  const [items, setItems] = useState(initialItems);
-  const [cursor, setCursor] = useState(initialCursor);
-  const [provider, setProvider] = useState("");
-  const [queryInput, setQueryInput] = useState("");
-  const [activeFilters, setActiveFilters] = useState({
-    provider: "",
-    query: "",
-  });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [selectedId, setSelectedId] = useState(
+    initialItems.find((item) => item.imageUrl)?.articleId ?? initialItems[0]?.articleId ?? "",
+  );
+  const [selectedKeyword, setSelectedKeyword] = useState(
+    recommendedKeywords[0]?.keyword ?? "",
+  );
 
-  async function loadPage({
-    nextCursor,
-    nextProvider,
-    nextQuery,
-    append,
-    demand,
-  }: {
-    nextCursor?: string;
-    nextProvider: string;
-    nextQuery: string;
-    append: boolean;
-    demand?: boolean;
-  }) {
-    setLoading(true);
-    setError("");
-    const params = new URLSearchParams({ limit: String(pageSize) });
-    if (nextProvider) params.set("provider", nextProvider);
-    if (nextQuery) params.set("q", nextQuery);
-    if (nextCursor) params.set("cursor", nextCursor);
-    if (demand) params.set("demand", "more");
-
-    try {
-      const response = await fetch(`/api/public/external-news?${params}`, {
-        cache: "no-store",
-      });
-      const payload: unknown = await response.json();
-      if (!response.ok || typeof payload !== "object" || payload === null) {
-        const message =
-          typeof payload === "object" &&
-          payload !== null &&
-          "error" in payload &&
-          typeof payload.error === "string"
-            ? payload.error
-            : "External news could not be loaded.";
-        throw new Error(message);
-      }
-
-      const result = payload as {
-        items: ExternalNewsListItem[];
-        nextCursor: string | null;
-        warnings?: string[];
-      };
-      setItems((current) => {
-        if (!append) return result.items;
-        const knownIds = new Set(current.map((item) => item._id));
-        return [
-          ...current,
-          ...result.items.filter((item) => {
-            if (knownIds.has(item._id)) return false;
-            knownIds.add(item._id);
-            return true;
-          }),
-        ];
-      });
-      setCursor(result.nextCursor);
-      setActiveFilters({ provider: nextProvider, query: nextQuery });
-      if (Array.isArray(result.warnings) && result.warnings.length) {
-        setError(result.warnings.join(" "));
-      }
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "External news could not be loaded.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function applyFilters(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void loadPage({
-      nextProvider: provider,
-      nextQuery: queryInput.trim(),
-      append: false,
-    });
-  }
+  const defaultFeatured =
+    initialItems.find((item) => item.imageUrl) ??
+    initialItems[0];
+  const featured =
+    initialItems.find((item) => item.articleId === selectedId) ??
+    defaultFeatured;
+  const sideItems = defaultFeatured
+    ? initialItems.filter((item) => item.articleId !== defaultFeatured.articleId)
+    : [];
+  const leftItems = sideItems.slice(0, 5);
+  const rightItems = sideItems.slice(5, 10);
+  const cardItems = sideItems.slice(10, 14);
+  const marqueeItems = sideItems.slice(14, 22);
+  const moreItems = sideItems.slice(22);
+  const relatedItems = initialItems.filter((item) =>
+    selectedKeyword &&
+    item.articleId !== featured?.articleId &&
+    item.keywords.some((value) => value.toLocaleLowerCase() === selectedKeyword.toLocaleLowerCase()),
+  );
+  const moreRelatedItems = moreItems.filter((item) =>
+    selectedKeyword &&
+    item.keywords.some((value) => value.toLocaleLowerCase() === selectedKeyword.toLocaleLowerCase()),
+  );
 
   return (
     <section className="mt-12" aria-labelledby="external-news-title">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-bold tracking-[0.16em] text-primary">
+          <p className="text-xs font-bold tracking-[0.16em] text-blue-700 dark:text-blue-300">
             আন্তর্জাতিক সংবাদ
           </p>
           <h2 id="external-news-title" className="mt-2 text-2xl font-black">
-            বহিরাগত সংবাদ
+            বিশ্ব সংবাদ
           </h2>
         </div>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={applyFilters}
+        <Link
+          className="inline-flex h-10 items-center rounded bg-blue-700 px-4 text-sm font-bold text-white transition-colors hover:bg-blue-800"
+          href="/external-news"
         >
-          <label className="sr-only" htmlFor="external-news-provider">
-            Provider
-          </label>
-          <select
-            className="h-10 rounded-lg border bg-card px-3 text-sm"
-            id="external-news-provider"
-            onChange={(event) => setProvider(event.target.value)}
-            value={provider}
-          >
-            <option value="">সব উৎস</option>
-            {externalNewsProviderCatalog.map((provider) => (
-              <option key={provider.key} value={provider.key}>
-                {provider.name}
-              </option>
-            ))}
-          </select>
-          <label className="sr-only" htmlFor="external-news-query">
-            Search external news
-          </label>
-          <input
-            className="h-10 w-40 rounded-lg border bg-card px-3 text-sm sm:w-52"
-            id="external-news-query"
-            maxLength={100}
-            onChange={(event) => setQueryInput(event.target.value)}
-            placeholder="সংবাদ খুঁজুন"
-            value={queryInput}
-          />
-          <Button disabled={loading} size="sm" type="submit">
-            খুঁজুন
-          </Button>
-        </form>
+          সব সংবাদ দেখুন
+        </Link>
       </div>
 
-      {items.length ? (
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {items.map((item) => (
-            <article
-              className="flex min-h-44 flex-col rounded-xl border bg-card p-4"
-              key={item._id}
-            >
-              <p className="text-xs font-semibold text-primary">
-                {item.sourceName}
-                <span className="text-muted-foreground">
-                  {" "}
-                  ·{" "}
-                  {externalNewsProviderCatalog.find(
-                    (provider) => provider.key === item.provider,
-                  )?.name ?? item.provider}
-                </span>
-              </p>
-              <h3 className="mt-2 line-clamp-3 font-bold leading-6">
-                <a
-                  className="hover:text-primary"
-                  href={item.originalUrl}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  {item.title}
-                </a>
-              </h3>
-              {item.summary ? (
-                <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted-foreground">
-                  {item.summary}
-                </p>
-              ) : null}
-              <time
-                className="mt-auto pt-4 text-xs text-muted-foreground"
-                dateTime={new Date(item.publishedAt).toISOString()}
+      {featured ? (
+        <>
+          <div className="mt-5 grid gap-4 lg:grid-cols-4">
+            <div className="space-y-2">
+              <h3 className="px-1 text-sm font-bold">পছন্দ করে পড়ুন</h3>
+              {leftItems.map((item) => (
+                <NewsChoice
+                  item={item}
+                  key={item.articleId}
+                  onSelect={() => setSelectedId(item.articleId)}
+                  selected={item.articleId === featured.articleId}
+                />
+              ))}
+            </div>
+
+            <article className="overflow-hidden rounded border bg-card lg:col-span-2">
+              <Link
+                className="block"
+                href={`/external-news/${encodeURIComponent(featured.articleId)}`}
               >
-                {formatPublishedAt(item.publishedAt)}
-              </time>
+                {featured.imageUrl ? (
+                  // Provider image hosts are dynamic; defer loading these thumbnails.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    alt=""
+                    className="aspect-[16/9] w-full object-cover"
+                    loading="lazy"
+                    src={featured.imageUrl}
+                  />
+                ) : (
+                  <div className="grid aspect-[16/9] place-items-center bg-blue-50 font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    বিশ্ব সংবাদ
+                  </div>
+                )}
+                <div className="p-4 sm:p-5">
+                  <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+                    {featured.sourceName ?? "NewsData.io"}
+                  </p>
+                  <h3 className="mt-2 text-xl font-black leading-8 transition-colors hover:text-blue-700 dark:hover:text-blue-300 sm:text-2xl">
+                    {featured.title}
+                  </h3>
+                  {featured.description ? (
+                    <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted-foreground">
+                      {featured.description}
+                    </p>
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>{formatPublishedAt(featured.pubDate)}</span>
+                    <span className="font-bold text-blue-700 dark:text-blue-300">
+                      বিস্তারিত ও মূল সংবাদ পড়ুন
+                    </span>
+                  </div>
+                </div>
+              </Link>
             </article>
-          ))}
-        </div>
+
+            <div className="space-y-2">
+              <h3 className="px-1 text-sm font-bold">আরও সংবাদ বেছে নিন</h3>
+              {rightItems.map((item) => (
+                <NewsChoice
+                  item={item}
+                  key={item.articleId}
+                  onSelect={() => setSelectedId(item.articleId)}
+                  selected={item.articleId === featured.articleId}
+                />
+              ))}
+            </div>
+          </div>
+
+          {cardItems.length ? (
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              {cardItems.map((item) => <MoreNewsCard item={item} key={item.articleId} />)}
+            </div>
+          ) : null}
+
+          {marqueeItems.length > 1 ? (
+            <div className="external-news-marquee mt-6 overflow-hidden rounded border bg-card py-3">
+              <div aria-label="আরও বিশ্ব সংবাদ" className="external-news-marquee-track flex w-max gap-3">
+                <div className="flex shrink-0 gap-3">
+                  {marqueeItems.map((item) => (
+                    <div className="w-72" key={item.articleId}>
+                      <MoreNewsCard item={item} />
+                    </div>
+                  ))}
+                </div>
+                <div aria-hidden="true" className="flex shrink-0 gap-3">
+                  {marqueeItems.map((item) => (
+                    <div className="w-72" key={`${item.articleId}-duplicate`}>
+                      <MoreNewsCard item={item} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <section className="mt-10 grid gap-6 border-t pt-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
+            <div>
+              <h3 className="text-xl font-black">আরও বিশ্ব সংবাদ</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                কীওয়ার্ড বেছে নিলে সেই বিষয়ে নতুন সংবাদ দেখুন।
+              </p>
+              {recommendedKeywords.length ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {recommendedKeywords.slice(0, 12).map(({ keyword, articleCount }) => (
+                    <button
+                      aria-pressed={selectedKeyword === keyword}
+                      className={`rounded border px-3 py-1.5 text-sm transition ${
+                        selectedKeyword === keyword
+                          ? "border-blue-700 bg-blue-700 text-white"
+                          : "border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950"
+                      }`}
+                      key={keyword}
+                      onClick={() => setSelectedKeyword(keyword)}
+                      type="button"
+                    >
+                      {keyword} <span className="opacity-75">({articleCount})</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {moreRelatedItems.map((item) => (
+                  <MoreNewsCard item={item} key={item.articleId} />
+                ))}
+                {!moreRelatedItems.length ? (
+                  <p className="rounded border bg-card p-4 text-sm text-muted-foreground sm:col-span-2">
+                    এই কীওয়ার্ডে আরও সংবাদ নেই। অন্য একটি কীওয়ার্ড বেছে নিন।
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <aside aria-live="polite">
+              <h3 className="text-xl font-black">
+                {selectedKeyword ? `“${selectedKeyword}” সম্পর্কিত সংবাদ` : "সম্পর্কিত সংবাদ"}
+              </h3>
+              <div className="mt-4 space-y-3">
+                {relatedItems.slice(0, 5).map((item) => (
+                  <MoreNewsCard item={item} key={item.articleId} />
+                ))}
+                {!relatedItems.length ? (
+                  <p className="rounded border bg-card p-4 text-sm text-muted-foreground">
+                    এই কীওয়ার্ডে সম্পর্কিত সংবাদ পাওয়া যায়নি।
+                  </p>
+                ) : null}
+              </div>
+            </aside>
+          </section>
+        </>
       ) : (
-        <p className="mt-5 rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-          {activeFilters.provider || activeFilters.query
-            ? "এই ফিল্টারে কোনো সংবাদ পাওয়া যায়নি।"
-            : "কোনো ক্যাশ করা বহিরাগত সংবাদ নেই।"}
+        <p className="mt-5 rounded border bg-card p-5 text-sm text-muted-foreground">
+          এখনো কোনো বিশ্ব সংবাদ সংরক্ষিত নেই।
         </p>
       )}
-
-      {error ? (
-        <p className="mt-3 text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-5 text-center">
-        <Button
-          disabled={loading}
-          onClick={() =>
-            void loadPage({
-              nextCursor: cursor ?? undefined,
-              nextProvider: activeFilters.provider,
-              nextQuery: activeFilters.query,
-              append: Boolean(cursor),
-              demand: true,
-            })
-          }
-          variant="outline"
-        >
-          {loading ? "লোড হচ্ছে…" : "আরও সংবাদ"}
-        </Button>
-      </div>
-      <p className="mt-4 text-center text-xs text-muted-foreground">
-        সংক্ষিপ্ত শিরোনাম ও বিবরণ; মূল প্রকাশকের লিংকে সম্পূর্ণ সংবাদ পড়ুন।
-      </p>
     </section>
   );
 }

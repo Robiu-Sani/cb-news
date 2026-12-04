@@ -12,7 +12,7 @@ export const instant = false;
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   await connectToDatabase();
-  const author = await User.findOne({ $or: [{ username: id }, { clerkId: id }] }).select("displayName").lean().exec();
+  const author = await User.findOne({ username: id }).select("displayName").lean().exec();
   return { title: author?.displayName ?? "লেখক" };
 }
 
@@ -20,7 +20,7 @@ export default async function AuthorPage({ params }: { params: Promise<{ id: str
   await connection();
   const { id } = await params;
   await connectToDatabase();
-  const author = await User.findOne({ $or: [{ username: id }, { clerkId: id }] }).lean().exec();
+  const author = await User.findOne({ username: id }).lean().exec();
   if (!author) notFound();
   const items = await News.find({
     author: author._id,

@@ -1,151 +1,329 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
 import { ApiError } from "@/lib/api-error";
-import { externalNewsProviderCatalog } from "@/lib/external-news/catalog";
-import { connectToDatabase } from "@/lib/mongodb";
 import {
-  followsExternalNewsCursor,
-  rankExternalNewsArticle,
-} from "@/lib/external-news/pagination";
-import { ExternalNewsArticle } from "@/models/external-news-article";
-
-const providerSchema = z.enum(["newsdata", "google-news"]);
-const cursorSchema = z.object({
-  seed: z.string().regex(/^[a-f\d]{32}$/i),
-  snapshotAt: z.number().int().positive(),
-  provider: providerSchema.optional(),
-  query: z.string().max(100).optional(),
-  bucket: z.number().int().min(0).max(3),
-  rank: z.string().regex(/^[a-f\d]{64}$/i),
-  id: z.string().regex(/^[a-f\d]{24}$/i),
-});
+  getExternalNewsDatabase,
+  getMeta,
+  type ExternalArticleRow,
+  getExternalNewsMaxStorage,
+} from "@/lib/external-news/sqlite";
 
 export interface ExternalNewsListItem {
-  _id: string;
-  provider: "newsdata" | "google-news";
-  originalUrl: string;
+  id: string;
+  articleId: string;
   title: string;
-  summary?: string;
-  sourceName: string;
-  language: string;
-  publishedAt: Date;
+  slug: string | null;
+  link: string;
+  description: string | null;
+  content: string | null;
+  keywords: string[];
+  creator: string[];
+  language: string | null;
+  country: string[];
+  category: string[];
+  datatype: string | null;
+  pubDate: string | null;
+  pubDateTZ: string | null;
+  fetchedAt: string;
+  imageUrl: string | null;
+  videoUrl: string | null;
+  sourceId: string | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
+  sourceIcon: string | null;
+  sourcePriority: number | null;
+  sentiment: string | null;
+  sentimentStats: Record<string, unknown>;
+  aiTag: string[];
+  aiRegion: string[];
+  aiOrg: string[];
+  aiSummary: string | null;
+  isDuplicate: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
-function encodeCursor(value: z.infer<typeof cursorSchema>): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
+export interface ExternalNewsKeyword {
+  keyword: string;
+  articleCount: number;
 }
 
-function decodeCursor(value: string) {
-  if (value.length > 4096) throw new Error("External news cursor is too large.");
-  let decoded: unknown;
+function jsonArray(value: string): string[] {
   try {
-    decoded = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
   } catch {
-    throw new ApiError("External news cursor is invalid.", 400);
+    return [];
   }
-  return cursorSchema.parse(decoded);
 }
 
-export async function listExternalNewsPage(input: unknown = {}) {
-  const inputSchema = z.object({
-    limit: z.coerce.number().int().min(1).max(10).default(10),
-    provider: providerSchema.optional(),
-    query: z.string().trim().max(100).optional(),
-    cursor: z.string().min(1).max(4096).optional(),
-  });
-  const supplied = inputSchema.parse(input);
-  const { limit, cursor: cursorToken } = supplied;
-  const cursor = cursorToken ? decodeCursor(cursorToken) : null;
-  const provider = supplied.provider ?? cursor?.provider;
-  const query = supplied.query || cursor?.query;
-
-  if (
-    cursor &&
-    ((supplied.provider && supplied.provider !== cursor.provider) ||
-      (supplied.query && supplied.query !== cursor.query))
-  ) {
-    throw new ApiError(
-      "External news filters cannot change during pagination.",
-      400,
-    );
+function jsonObject(value: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
   }
+}
 
-  const snapshotAt = cursor ? new Date(cursor.snapshotAt) : new Date();
-  const seed = cursor?.seed ?? randomBytes(16).toString("hex");
-  await connectToDatabase();
-
-  const conditions: Record<string, unknown> = {
-    expiresAt: { $gt: snapshotAt },
+export function toExternalNewsItem(row: ExternalArticleRow): ExternalNewsListItem {
+  return {
+    ...row,
+    keywords: jsonArray(row.keywords),
+    creator: jsonArray(row.creator),
+    country: jsonArray(row.country),
+    category: jsonArray(row.category),
+    sentimentStats: jsonObject(row.sentimentStats),
+    aiTag: jsonArray(row.aiTag),
+    aiRegion: jsonArray(row.aiRegion),
+    aiOrg: jsonArray(row.aiOrg),
+    isDuplicate: row.isDuplicate === 1,
   };
-  if (provider) conditions.provider = provider;
-  if (query) {
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const term = new RegExp(escaped, "i");
-    conditions.$or = [
-      { title: term },
-      { summary: term },
-      { sourceName: term },
-    ];
+}
+
+const listSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(30),
+  search: z.string().trim().max(100).optional(),
+  category: z.string().trim().max(100).optional(),
+  source: z.string().trim().max(160).optional(),
+  country: z.string().trim().max(100).optional(),
+  language: z.string().trim().max(12).optional(),
+  keyword: z.string().trim().max(100).optional(),
+  date: z.enum(["today", "week", "month"]).optional(),
+  from: z.string().trim().max(30).optional(),
+  to: z.string().trim().max(30).optional(),
+});
+
+function getNewsTimezone(): string {
+  const configured = process.env.EXTERNAL_NEWS_TIMEZONE?.trim() || "Asia/Dhaka";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: configured });
+    return configured;
+  } catch {
+    return "Asia/Dhaka";
+  }
+}
+
+function timezoneDayStart(date: Date, timezone: string): Date {
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const value = (parts: Intl.DateTimeFormatPart[], type: string) =>
+    Number(parts.find((part) => part.type === type)?.value);
+  const pseudoUtcMidnight = Date.UTC(
+    value(dateParts, "year"),
+    value(dateParts, "month") - 1,
+    value(dateParts, "day"),
+  );
+  const noonUtc = pseudoUtcMidnight + 12 * 60 * 60 * 1000;
+  const localParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(noonUtc));
+  const localAsUtc = Date.UTC(
+    value(localParts, "year"),
+    value(localParts, "month") - 1,
+    value(localParts, "day"),
+    value(localParts, "hour"),
+    value(localParts, "minute"),
+    value(localParts, "second"),
+  );
+  return new Date(pseudoUtcMidnight - (localAsUtc - noonUtc));
+}
+
+function dateRange(input: z.infer<typeof listSchema>): [string | null, string | null] {
+  if (input.from || input.to) return [input.from ?? null, input.to ?? null];
+  if (!input.date) return [null, null];
+  const now = new Date();
+  const to = now.toISOString();
+  const days = input.date === "today" ? 1 : input.date === "week" ? 7 : 30;
+  const timezone = getNewsTimezone();
+  const rangeStart = timezoneDayStart(now, timezone);
+  rangeStart.setUTCDate(rangeStart.getUTCDate() - days + 1);
+  return [timezoneDayStart(rangeStart, timezone).toISOString(), to];
+}
+
+export function listExternalNewsPage(input: unknown = {}) {
+  const supplied = listSchema.parse(input);
+  const db = getExternalNewsDatabase();
+  const conditions: string[] = [];
+  const parameters: unknown[] = [];
+
+  if (supplied.search) {
+    const term = `%${supplied.search.replace(/[%_]/g, "\\$&")}%`;
+    conditions.push(
+      `(lower(title) LIKE lower(?) ESCAPE '\\' OR lower(description) LIKE lower(?) ESCAPE '\\' OR lower(sourceName) LIKE lower(?) ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(keywords) WHERE lower(json_each.value) LIKE lower(?)))`,
+    );
+    parameters.push(term, term, term, term);
+  }
+  if (supplied.category) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM json_each(category) WHERE lower(json_each.value) = lower(?))`,
+    );
+    parameters.push(supplied.category);
+  }
+  if (supplied.source) {
+    conditions.push(`lower(sourceName) = lower(?)`);
+    parameters.push(supplied.source);
+  }
+  if (supplied.country) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM json_each(country) WHERE lower(json_each.value) = lower(?))`,
+    );
+    parameters.push(supplied.country);
+  }
+  if (supplied.language) {
+    conditions.push(`lower(language) = lower(?)`);
+    parameters.push(supplied.language);
+  }
+  if (supplied.keyword) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM json_each(keywords) WHERE lower(json_each.value) = lower(?))`,
+    );
+    parameters.push(supplied.keyword);
+  }
+  const [from, to] = dateRange(supplied);
+  if (from) {
+    conditions.push(`pubDate IS NOT NULL AND pubDate >= ?`);
+    parameters.push(from);
+  }
+  if (to) {
+    conditions.push(`pubDate IS NOT NULL AND pubDate <= ?`);
+    parameters.push(to);
   }
 
-  const articles = await ExternalNewsArticle.find(conditions)
-    .select(
-      "provider originalUrl title summary sourceName language publishedAt",
-    )
-    .lean()
-    .exec();
-  const ranked = articles.map((article) => ({
-    article,
-    ...rankExternalNewsArticle(
-      seed,
-      article._id.toString(),
-      article.publishedAt,
-      snapshotAt,
-    ),
-  }));
-  ranked.sort(
-    (left, right) =>
-      left.bucket - right.bucket ||
-      left.rank.localeCompare(right.rank) ||
-      left.id.localeCompare(right.id),
-  );
-
-  const start = cursor
-    ? ranked.findIndex((item) =>
-        followsExternalNewsCursor(item, {
-          bucket: cursor.bucket,
-          rank: cursor.rank,
-          id: cursor.id,
-        }),
-      )
-    : 0;
-  const remaining = start < 0 ? [] : ranked.slice(start);
-  const hasMore = remaining.length > limit;
-  const page = remaining.slice(0, limit);
-  const last = page.at(-1);
-  const nextCursor = last
-    ? encodeCursor({
-          seed,
-          snapshotAt: snapshotAt.getTime(),
-          ...(provider ? { provider } : {}),
-          ...(query ? { query } : {}),
-          bucket: last.bucket,
-          rank: last.rank,
-          id: last.id,
-        })
-    : cursorToken ?? null;
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const offset = (supplied.page - 1) * supplied.limit;
+  const countRow = db.prepare(`SELECT COUNT(*) AS total FROM external_articles ${where}`)
+    .get(...parameters) as { total: number };
+  const rows = db.prepare(
+    `SELECT * FROM external_articles ${where}
+     ORDER BY COALESCE(pubDate, fetchedAt) DESC, fetchedAt DESC
+     LIMIT ? OFFSET ?`,
+  ).all(...parameters, supplied.limit, offset) as ExternalArticleRow[];
 
   return {
-    items: page.map(({ article }) => ({
-      ...article,
-      _id: article._id.toString(),
-    })) as ExternalNewsListItem[],
-    nextCursor,
-    hasMore,
-    limit,
-    providers: externalNewsProviderCatalog,
+    items: rows.map(toExternalNewsItem),
+    page: supplied.page,
+    limit: supplied.limit,
+    total: countRow.total,
+    totalPages: Math.ceil(countRow.total / supplied.limit),
+    hasMore: offset + rows.length < countRow.total,
+  };
+}
+
+export function getExternalNewsArticle(articleId: string) {
+  const row = getExternalNewsDatabase()
+    .prepare("SELECT * FROM external_articles WHERE articleId = ?")
+    .get(articleId) as ExternalArticleRow | undefined;
+  if (!row) throw new ApiError("External article not found.", 404);
+  return toExternalNewsItem(row);
+}
+
+export function listExternalNewsCategories(): string[] {
+  const rows = getExternalNewsDatabase()
+    .prepare(
+      `SELECT DISTINCT lower(trim(json_each.value)) AS value
+       FROM external_articles, json_each(external_articles.category)
+       WHERE trim(json_each.value) != ''
+       ORDER BY value`,
+    )
+    .all() as Array<{ value: string }>;
+  return rows.map((row) => row.value);
+}
+
+export function listExternalNewsSources(): string[] {
+  const rows = getExternalNewsDatabase()
+    .prepare(
+      `SELECT DISTINCT trim(sourceName) AS value
+       FROM external_articles
+       WHERE trim(COALESCE(sourceName, '')) != ''
+       ORDER BY value COLLATE NOCASE`,
+    )
+    .all() as Array<{ value: string }>;
+  return rows.map((row) => row.value);
+}
+
+export function listExternalNewsKeywords(limit = 16): ExternalNewsKeyword[] {
+  const requestedLimit = Number.isFinite(limit) ? Math.trunc(limit) : 16;
+  const safeLimit = Math.min(30, Math.max(1, requestedLimit));
+  const rows = getExternalNewsDatabase()
+    .prepare(
+      `SELECT lower(trim(json_each.value)) AS keyword,
+              COUNT(DISTINCT external_articles.articleId) AS articleCount
+       FROM external_articles, json_each(external_articles.keywords)
+       WHERE trim(json_each.value) != ''
+         AND length(trim(json_each.value)) <= 100
+       GROUP BY lower(trim(json_each.value))
+       ORDER BY articleCount DESC, keyword COLLATE NOCASE
+       LIMIT ?`,
+    )
+    .all(safeLimit) as ExternalNewsKeyword[];
+  return rows;
+}
+
+export function getExternalNewsStats() {
+  const db = getExternalNewsDatabase();
+  const count = (db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number }).total;
+  const meta = (key: string) => getMeta(key);
+  const maximum = getExternalNewsMaxStorage();
+  const timezone = getNewsTimezone();
+  const todayParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const today = `${todayParts.find((part) => part.type === "year")?.value}-${todayParts.find((part) => part.type === "month")?.value}-${todayParts.find((part) => part.type === "day")?.value}`;
+  const requestsToday =
+    meta("quota_day") === today ? Number(meta("requests_day_count") ?? 0) : 0;
+  const configuredLimit = Number.parseInt(process.env.NEWSDATA_DAILY_LIMIT ?? "", 10);
+  const dailyRequestLimit =
+    Number.isInteger(configuredLimit) && configuredLimit > 0
+      ? Math.min(configuredLimit, 200)
+      : 200;
+  return {
+    totalStored: count,
+    maximumStorage: maximum,
+    remainingStorage: Math.max(0, maximum - count),
+    storageUsagePercentage: maximum > 0 ? Math.min(100, (count / maximum) * 100) : 0,
+    lastSuccessfulSync: meta("last_successful_sync"),
+    lastSyncStatus: meta("last_sync_status") ?? "never",
+    lastApiError: meta("last_api_error"),
+    todaysApiRequests: requestsToday,
+    quotaDay: meta("quota_day"),
+    dailyRequestLimit,
+    remainingApiRequests: Math.max(
+      0,
+      dailyRequestLimit - requestsToday,
+    ),
+    nextScheduledSync:
+      meta("last_attempt_at") &&
+      new Date(meta("last_attempt_at")!).getTime() +
+        (Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10) || 300) *
+          1000 >
+        Date.now()
+        ? new Date(
+            new Date(meta("last_attempt_at")!).getTime() +
+              (Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10) || 300) *
+                1000,
+          ).toISOString()
+        : null,
   };
 }

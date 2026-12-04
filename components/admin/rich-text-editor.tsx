@@ -38,7 +38,7 @@ export function RichTextEditor({
   }, [defaultValue, editor]);
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-hidden rounded border bg-card">
       <div className="flex flex-wrap gap-1 border-b p-2">
         {[
           ["H2", () => editor?.chain().focus().toggleHeading({ level: 2 }).run()],

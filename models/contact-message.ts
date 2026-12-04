@@ -6,6 +6,12 @@ import { defineModel } from "@/models/model";
 
 export type ContactMessageStatus = "unread" | "read" | "replied" | "archived";
 
+interface ContactReplyFields {
+  body: string;
+  repliedBy: Types.ObjectId;
+  repliedAt: Date;
+}
+
 export interface ContactMessageFields {
   name: string;
   email: string;
@@ -13,6 +19,7 @@ export interface ContactMessageFields {
   message: string;
   status: ContactMessageStatus;
   user?: Types.ObjectId;
+  replies: ContactReplyFields[];
   repliedAt?: Date;
   deletedAt?: Date;
   createdAt?: Date;
@@ -32,6 +39,19 @@ const contactMessageSchema = new Schema<ContactMessageFields>(
       required: true,
     },
     user: { type: Schema.Types.ObjectId, ref: "User" },
+    replies: {
+      type: [
+        new Schema<ContactReplyFields>(
+          {
+            body: { type: String, required: true, trim: true, maxlength: 10000 },
+            repliedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+            repliedAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     repliedAt: { type: Date },
     deletedAt: { type: Date },
   },

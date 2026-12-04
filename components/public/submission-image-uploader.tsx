@@ -67,7 +67,7 @@ export function SubmissionImageUploader({
       <label className="font-bold">
         {label}
         <input
-          className="mt-2 block w-full rounded-lg border bg-card px-3 py-2"
+          className="mt-2 block w-full rounded border bg-card px-3 py-2"
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple={maximumFiles > 1}

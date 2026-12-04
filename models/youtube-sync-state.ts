@@ -8,6 +8,8 @@ export interface YouTubeSyncStateFields {
   key: "youtube";
   enabled: boolean;
   syncIntervalMinutes: number;
+  featuredChannelId?: string;
+  apiKey?: string;
   apiRequestsToday: number;
   quotaDay: string;
   lastAttemptAt?: Date;
@@ -30,6 +32,8 @@ const youtubeSyncStateSchema = new Schema<YouTubeSyncStateFields>(
       default: 60,
       required: true,
     },
+    featuredChannelId: { type: String, trim: true, maxlength: 32 },
+    apiKey: { type: String, trim: true, maxlength: 256, select: false },
     apiRequestsToday: { type: Number, min: 0, default: 0, required: true },
     quotaDay: { type: String, default: "", required: true },
     lastAttemptAt: { type: Date },

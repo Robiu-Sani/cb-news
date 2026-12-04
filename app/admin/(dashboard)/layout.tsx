@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { ApiError } from "@/lib/api-error";
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { AdminShell } from "@/components/admin/admin-shell";
 
 export const instant = false;
@@ -17,6 +17,9 @@ export default async function DashboardLayout({
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       redirect("/admin/login");
+    }
+    if (error instanceof ApiError && error.status === 403) {
+      redirect("/profile");
     }
     throw error;
   }

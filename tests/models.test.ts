@@ -14,7 +14,11 @@ import { createNewsSchema } from "@/validators/news";
 const registeredModels = [
   models.ActivityLog,
   models.Advertisement,
+  models.AdvertisementCampaign,
+  models.AdvertisementEvent,
+  models.AdvertisementPlacement,
   models.Advertiser,
+  models.AuthSession,
   models.ApiUsage,
   models.Bookmark,
   models.Category,
@@ -46,14 +50,46 @@ const registeredModels = [
 ];
 
 test("all requested models use Mongoose timestamps", () => {
-  assert.equal(registeredModels.length, 31);
+  assert.equal(registeredModels.length, 35);
   for (const registeredModel of registeredModels) {
     assert.equal(
-      registeredModel.schema.options.timestamps,
+      Boolean(registeredModel.schema.options.timestamps),
       true,
       `${registeredModel.modelName} must enable timestamps`,
     );
   }
+});
+
+test("account authentication hides its password hash and expires database sessions", () => {
+  assert.equal(models.User.schema.path("passwordHash")?.options.select, false);
+  assert.equal(models.User.schema.path("passwordHash")?.options.required, true);
+  assert.ok(
+    models.AuthSession.schema.indexes().some(
+      ([keys, options]) => keys.expiresAt === 1 && options.expireAfterSeconds === 0,
+    ),
+  );
+});
+
+test("advertisement campaigns, slots, and events have unique and query indexes", () => {
+  assert.ok(
+    models.AdvertisementCampaign.schema.indexes().some(([keys]) =>
+      keys.status === 1 && keys.isHouse === 1 && keys.priority === -1,
+    ),
+  );
+  assert.ok(
+    models.AdvertisementPlacement.schema.indexes().some(
+      ([keys, options]) => keys.slotId === 1 && options.unique === true,
+    ),
+  );
+  assert.ok(
+    models.AdvertisementEvent.schema.indexes().some(
+      ([keys, options]) => keys.eventKey === 1 && options.unique === true,
+    ),
+  );
+  assert.equal(
+    models.AdvertisementEvent.schema.path("eventKey")?.options.select,
+    false,
+  );
 });
 
 test("YouTube and submission models declare their uniqueness and expiry safeguards", () => {
@@ -125,6 +161,25 @@ test("category and news references and unique indexes are declared", () => {
       .indexes()
       .some(([keys, options]) => keys.slug === 1 && options.unique === true),
   );
+});
+
+test("CMS, menu, contact, and push models support managed content safely", () => {
+  assert.ok(
+    models.PageContent.schema.indexes().some(
+      ([keys, options]) => keys.slug === 1 && options.unique === true,
+    ),
+  );
+  assert.ok(
+    models.Menu.schema.path("items")?.schema?.path("children"),
+  );
+  assert.equal(models.ContactMessage.schema.path("replies")?.instance, "Array");
+  assert.notEqual(models.PushSubscription.schema.path("user")?.options.required, true);
+  assert.ok(
+    models.PushSubscription.schema.indexes().some(
+      ([keys, options]) => keys.endpoint === 1 && options.unique === true,
+    ),
+  );
+  assert.equal(models.WebsiteSettings.schema.path("defaultTheme")?.options.default, "system");
 });
 
 test("external news is deduplicated and cache TTL cannot delete news", () => {

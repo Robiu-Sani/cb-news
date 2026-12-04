@@ -1,22 +1,77 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { ExternalNewsProviderStatus } from "@/lib/external-news/service";
+import type { ExternalNewsListItem } from "@/repositories/external-news";
+
+interface Stats {
+  totalStored: number;
+  maximumStorage: number;
+  remainingStorage: number;
+  storageUsagePercentage: number;
+  lastSuccessfulSync: string | null;
+  todaysApiRequests: number;
+  dailyRequestLimit: number;
+  remainingApiRequests: number;
+  nextScheduledSync: string | null;
+  lastSyncStatus: string;
+  lastApiError: string | null;
+}
 
 export function ExternalNewsManager({
   providers,
 }: {
   providers: ExternalNewsProviderStatus[];
 }) {
-  const router = useRouter();
+  const provider = providers[0];
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [items, setItems] = useState<ExternalNewsListItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [source, setSource] = useState("");
+  const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function submitAction(payload: Record<string, unknown>) {
+  const refreshData = useCallback(async (requestPage = 1) => {
+    const params = new URLSearchParams({
+      page: String(requestPage),
+      limit: "30",
+      ...(search ? { search } : {}),
+      ...(category ? { category } : {}),
+      ...(source ? { source } : {}),
+      ...(date ? { from: `${date}T00:00:00.000Z`, to: `${date}T23:59:59.999Z` } : {}),
+    });
+    const [statsResponse, listResponse] = await Promise.all([
+      fetch("/api/public/external-news/stats", { cache: "no-store" }),
+      fetch(`/api/public/external-news?${params}`, { cache: "no-store" }),
+    ]);
+    if (statsResponse.ok) setStats(await statsResponse.json());
+    if (listResponse.ok) {
+      const result = await listResponse.json() as {
+        items: ExternalNewsListItem[];
+        page: number;
+        totalPages: number;
+      };
+      setItems(result.items);
+      setPage(result.page);
+      setTotalPages(result.totalPages);
+    }
+  }, [category, date, search, source]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void refreshData(1);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshData]);
+
+  async function sync(mode: "refresh" | "next" = "refresh") {
     setBusy(true);
     setMessage("");
     setError("");
@@ -24,43 +79,39 @@ export function ExternalNewsManager({
       const response = await fetch("/api/admin/external-news", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ mode }),
       });
-      const result: unknown = await response.json();
+      const payload: unknown = await response.json();
       if (!response.ok) {
         const reason =
-          typeof result === "object" &&
-          result !== null &&
-          "error" in result &&
-          typeof result.error === "string"
-            ? result.error
-            : "The request failed.";
+          payload && typeof payload === "object" && "error" in payload
+            ? String(payload.error)
+            : "Synchronization failed.";
         throw new Error(reason);
       }
-
-      if (
-        typeof result === "object" &&
-        result !== null &&
-        "result" in result &&
-        typeof result.result === "object" &&
-        result.result !== null &&
-        "insertedCount" in result.result &&
-        typeof result.result.insertedCount === "number"
-      ) {
-        setMessage(
-          `Fetch complete: ${result.result.insertedCount} new articles saved.`,
-        );
-      } else {
-        setMessage("Settings and cache updated.");
-      }
-      router.refresh();
+      setMessage("External news synchronization completed.");
+      await refreshData(1);
     } catch (requestError) {
-      router.refresh();
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "The request failed.",
+      setError(requestError instanceof Error ? requestError.message : "Synchronization failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(articleId: string) {
+    if (!window.confirm("Delete this cached external article?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/admin/external-news?articleId=${encodeURIComponent(articleId)}`,
+        { method: "DELETE" },
       );
+      if (!response.ok) throw new Error("Unable to delete the cached article.");
+      setMessage("Cached article deleted.");
+      await refreshData(page);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to delete the article.");
     } finally {
       setBusy(false);
     }
@@ -68,203 +119,71 @@ export function ExternalNewsManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          Provider requests run from this dashboard, the protected cron route,
-          or a shared, throttled cache-miss fetch when a visitor asks for more.
-          Normal page loads use cached articles only.
-        </p>
-        <Button
-          disabled={busy}
-          onClick={() => void submitAction({ action: "clear-expired" })}
-          variant="outline"
-        >
-          Clear expired cache
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Cached news</p><p className="mt-1 text-2xl font-bold">{stats?.totalStored ?? 0}</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Storage usage</p><p className="mt-1 text-2xl font-bold">{Math.round(stats?.storageUsagePercentage ?? 0)}%</p><p className="mt-1 text-xs text-muted-foreground">Max {stats?.maximumStorage ?? 2000}</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">API requests today</p><p className="mt-1 text-2xl font-bold">{stats?.todaysApiRequests ?? 0}</p><p className="mt-1 text-xs text-muted-foreground">{stats?.remainingApiRequests ?? 190} remaining</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Last sync</p><p className="mt-1 text-sm font-semibold">{stats?.lastSuccessfulSync ? new Date(stats.lastSuccessfulSync).toLocaleString() : "Never"}</p><p className="mt-1 text-xs text-muted-foreground">{stats?.lastSyncStatus ?? "never"}{stats?.nextScheduledSync ? ` · next eligible ${new Date(stats.nextScheduledSync).toLocaleString()}` : ""}</p></div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border bg-card p-4">
+        <div>
+          <p className="font-semibold">{provider?.name ?? "NewsData.io"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {provider?.isConfigured ? "Configured" : "NEWSDATA_API_KEY is not configured"}
+          </p>
+        </div>
+        <Button disabled={busy || !provider?.isConfigured} onClick={() => void sync("refresh")}>
+          {busy ? "Syncing…" : "Sync Now"}
         </Button>
       </div>
 
-      {providers.map((provider) => (
-        <article className="rounded-2xl border bg-card p-5 sm:p-6" key={provider.key}>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold">{provider.name}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {provider.isConfigured
-                  ? provider.enabled
-                    ? "Enabled"
-                    : "Disabled"
-                  : "Not configured"}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={busy || !provider.isConfigured || !provider.enabled}
-                onClick={() =>
-                  void submitAction({
-                    action: "fetch",
-                    provider: provider.key,
-                  })
-                }
-                variant="outline"
-              >
-                Manual fetch
-              </Button>
-              <Button
-                disabled={
-                  busy ||
-                  !provider.isConfigured ||
-                  !provider.enabled ||
-                  !provider.hasMore
-                }
-                onClick={() =>
-                  void submitAction({
-                    action: "next",
-                    provider: provider.key,
-                  })
-                }
-              >
-                Fetch next 10
-              </Button>
-            </div>
-          </div>
+      {stats?.lastApiError ? <p className="rounded border border-destructive/40 p-3 text-sm text-destructive">{stats.lastApiError}</p> : null}
+      {message ? <p className="text-sm text-primary" role="status">{message}</p> : null}
+      {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
 
-          <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">Daily quota</dt>
-              <dd className="mt-1 font-semibold">
-                {provider.dailyQuota === null
-                  ? "No provider credit limit"
-                  : `${provider.dailyQuota} credits`}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">
-                Requests / credits today
-              </dt>
-              <dd className="mt-1 font-semibold">
-                {provider.requestsToday} requests ·{" "}
-                {provider.creditsUsedToday} credits
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">
-                Estimated remaining
-              </dt>
-              <dd className="mt-1 font-semibold">
-                {provider.remainingCredits === null
-                  ? "Unlimited"
-                  : `${provider.remainingCredits} credits`}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">Cached articles</dt>
-              <dd className="mt-1 font-semibold">
-                {provider.cachedArticleCount}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">Last fetch</dt>
-              <dd className="mt-1 font-semibold">
-                {provider.lastFetchedAt
-                  ? new Date(provider.lastFetchedAt).toLocaleString()
-                  : "Never"}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">
-                Earliest cache expiry
-              </dt>
-              <dd className="mt-1 font-semibold">
-                {provider.cacheExpiresAt
-                  ? new Date(provider.cacheExpiresAt).toLocaleString()
-                  : "No active cache"}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-secondary/60 p-3">
-              <dt className="text-xs text-muted-foreground">Next page</dt>
-              <dd className="mt-1 font-semibold">
-                {provider.hasMore ? "Available" : "No more pages"}
-              </dd>
-            </div>
-          </dl>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <input className="h-10 rounded border bg-card px-3 text-sm" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search articles" />
+        <input className="h-10 rounded border bg-card px-3 text-sm" maxLength={100} value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Category" />
+        <input className="h-10 rounded border bg-card px-3 text-sm" maxLength={160} value={source} onChange={(event) => setSource(event.target.value)} placeholder="Source" />
+        <input aria-label="Published date filter" className="h-10 rounded border bg-card px-3 text-sm" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+      </div>
 
-          {provider.lastError ? (
-            <p className="mt-4 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
-              Last error: {provider.lastError}
-            </p>
-          ) : null}
-
-          <form
-            className="mt-5 grid items-end gap-3 border-t pt-5 sm:grid-cols-2 lg:grid-cols-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              const quotaValue = form.get("dailyQuota");
-              void submitAction({
-                action: "settings",
-                provider: provider.key,
-                settings: {
-                  enabled: form.get("enabled") === "on",
-                  dailyQuota:
-                    provider.dailyQuota === null
-                      ? null
-                      : Number(quotaValue),
-                  cacheTtlDays: Number(form.get("cacheTtlDays")),
-                },
-              });
-            }}
-          >
-            <label className="flex h-10 items-center gap-2 text-sm">
-              <input
-                defaultChecked={provider.enabled}
-                name="enabled"
-                type="checkbox"
-              />
-              Provider enabled
-            </label>
-            {provider.dailyQuota !== null ? (
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Daily credit limit (max 200)
-                <input
-                  className="h-10 rounded-lg border bg-background px-3 text-sm text-foreground"
-                  defaultValue={provider.dailyQuota}
-                  max={200}
-                  min={1}
-                  name="dailyQuota"
-                  required
-                  type="number"
-                />
-              </label>
-            ) : null}
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Cache TTL (3–7 days)
-              <input
-                className="h-10 rounded-lg border bg-background px-3 text-sm text-foreground"
-                defaultValue={provider.cacheTtlDays}
-                max={7}
-                min={3}
-                name="cacheTtlDays"
-                required
-                type="number"
-              />
-            </label>
-            <Button disabled={busy} type="submit" variant="outline">
-              Save provider settings
-            </Button>
-          </form>
-        </article>
-      ))}
-
-      {message ? (
-        <p className="text-sm text-primary" role="status">
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <div className="overflow-x-auto rounded border">
+        <table className="w-full min-w-[900px] text-left text-sm">
+          <thead className="border-b bg-secondary/50">
+            <tr><th className="p-3">Thumbnail</th><th className="p-3">Title</th><th className="p-3">Source</th><th className="p-3">Category</th><th className="p-3">Published</th><th className="p-3">Fetched</th><th className="p-3">Article ID</th><th className="p-3">Actions</th></tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr className="border-b last:border-0" key={item.articleId}>
+                <td className="p-3">{item.imageUrl ? (
+                  // Publisher image hosts are dynamic; keep these admin thumbnails unoptimized.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img alt="" className="h-12 w-16 rounded object-cover" src={item.imageUrl} />
+                ) : "—"}</td>
+                <td className="max-w-xs p-3 font-semibold">{item.title}</td>
+                <td className="p-3">{item.sourceName ?? "—"}</td>
+                <td className="p-3">{item.category.slice(0, 3).join(", ") || "—"}</td>
+                <td className="p-3">{item.pubDate ? new Date(item.pubDate).toLocaleString() : "—"}</td>
+                <td className="p-3">{new Date(item.fetchedAt).toLocaleString()}</td>
+                <td className="max-w-[180px] truncate p-3">{item.articleId}</td>
+                <td className="p-3">
+                  <div className="flex gap-2">
+                    <a className="text-primary underline" href={`/external-news/${encodeURIComponent(item.articleId)}`} target="_blank">View</a>
+                    <button className="text-destructive" disabled={busy} onClick={() => void remove(item.articleId)}>Delete</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between">
+        <Button variant="outline" disabled={busy || page <= 1} onClick={() => void refreshData(page - 1)}>Previous</Button>
+        <span className="text-sm text-muted-foreground">Page {page} of {Math.max(1, totalPages)}</span>
+        <Button variant="outline" disabled={busy || page >= totalPages} onClick={() => void refreshData(page + 1)}>Next</Button>
+      </div>
     </div>
   );
 }

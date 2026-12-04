@@ -1,5 +1,5 @@
 import { ExternalNewsManager } from "@/components/admin/external-news-manager";
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { getExternalNewsProviderStatuses } from "@/lib/external-news/service";
 
 export default async function ExternalNewsAdminPage() {

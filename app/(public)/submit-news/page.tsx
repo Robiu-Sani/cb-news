@@ -54,12 +54,12 @@ export default async function SubmitNewsPage({
         জমা দেওয়া সংবাদ যাচাই ও অনুমোদন না হওয়া পর্যন্ত প্রকাশিত হবে না।
       </p>
       {submitted ? (
-        <p className="mt-5 rounded-lg border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
+        <p className="mt-5 rounded border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
           আপনার সংবাদ জমা হয়েছে। সম্পাদকীয় দল যাচাই করার পর প্রয়োজনীয় ব্যবস্থা নেবে।
         </p>
       ) : null}
       {corrected ? (
-        <p className="mt-5 rounded-lg border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
+        <p className="mt-5 rounded border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" role="status">
           সংশোধিত সংবাদ পুনরায় জমা হয়েছে এবং সম্পাদকীয় পর্যালোচনার জন্য অপেক্ষমাণ।
         </p>
       ) : null}
@@ -68,54 +68,54 @@ export default async function SubmitNewsPage({
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-bold">
               প্রতিবেদকের নাম
-              <input name="submitterName" required minLength={2} maxLength={120} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+              <input name="submitterName" required minLength={2} maxLength={120} className="mt-2 h-11 w-full rounded border bg-card px-3" />
             </label>
             <label className="text-sm font-bold">
               ইমেইল
-              <input name="submitterEmail" type="email" required maxLength={254} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+              <input name="submitterEmail" type="email" required maxLength={254} className="mt-2 h-11 w-full rounded border bg-card px-3" />
             </label>
           </div>
           <label className="text-sm font-bold">
             ফোন (ঐচ্ছিক)
-            <input name="submitterPhone" type="tel" maxLength={40} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+            <input name="submitterPhone" type="tel" maxLength={40} className="mt-2 h-11 w-full rounded border bg-card px-3" />
           </label>
           <label className="text-sm font-bold">
             শিরোনাম
-            <input name="title" required minLength={5} maxLength={220} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+            <input name="title" required minLength={5} maxLength={220} className="mt-2 h-11 w-full rounded border bg-card px-3" />
           </label>
           <label className="text-sm font-bold">
             সংক্ষিপ্ত বিবরণ
-            <textarea name="description" required minLength={20} maxLength={600} rows={3} className="mt-2 w-full rounded-lg border bg-card px-3 py-3" />
+            <textarea name="description" required minLength={20} maxLength={600} rows={3} className="mt-2 w-full rounded border bg-card px-3 py-3" />
           </label>
           <label className="text-sm font-bold">
             বিস্তারিত সংবাদ
-            <textarea name="content" required minLength={50} maxLength={50000} rows={10} className="mt-2 w-full rounded-lg border bg-card px-3 py-3" />
+            <textarea name="content" required minLength={50} maxLength={50000} rows={10} className="mt-2 w-full rounded border bg-card px-3 py-3" />
           </label>
           <SubmissionCategorySelect categories={categories} />
           <label className="text-sm font-bold">
             স্থান / এলাকা (ঐচ্ছিক)
-            <input name="location" maxLength={160} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+            <input name="location" maxLength={160} className="mt-2 h-11 w-full rounded border bg-card px-3" />
           </label>
           <label className="text-sm font-bold">
             মূল সূত্রের URL (ঐচ্ছিক)
-            <input name="originalUrl" type="url" maxLength={2048} className="mt-2 h-11 w-full rounded-lg border bg-card px-3" />
+            <input name="originalUrl" type="url" maxLength={2048} className="mt-2 h-11 w-full rounded border bg-card px-3" />
           </label>
           <SubmissionImageUploader name="featuredImage" label="প্রধান ছবি (ঐচ্ছিক)" maximumFiles={1} />
           <SubmissionImageUploader name="supportingImages" label="সহায়ক ছবি (সর্বোচ্চ ৪টি)" maximumFiles={4} />
           <label className="text-sm font-bold">
             অতিরিক্ত তথ্য (ঐচ্ছিক)
-            <textarea name="additionalInfo" maxLength={10000} rows={3} className="mt-2 w-full rounded-lg border bg-card px-3 py-3" />
+            <textarea name="additionalInfo" maxLength={10000} rows={3} className="mt-2 w-full rounded border bg-card px-3 py-3" />
           </label>
           <label className="absolute -left-[10000px] h-px w-px overflow-hidden" aria-hidden="true">
             Website
             <input name="_website" tabIndex={-1} autoComplete="off" />
           </label>
-          <button className="h-12 rounded-lg bg-primary text-sm font-bold text-primary-foreground" type="submit">
+          <button className="h-12 rounded bg-primary text-sm font-bold text-primary-foreground" type="submit">
             প্রেরণ করুন
           </button>
         </form>
       ) : (
-        <p className="mt-8 rounded-lg border p-4 text-sm text-muted-foreground">
+        <p className="mt-8 rounded border p-4 text-sm text-muted-foreground">
           সংবাদ জমা দেওয়ার বিভাগগুলো বর্তমানে লোড করা যাচ্ছে না। পরে আবার চেষ্টা করুন।
         </p>
       )}

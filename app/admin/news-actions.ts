@@ -1,15 +1,38 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Types } from "mongoose";
 
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { createNewsSchema } from "@/validators/news";
 import { News } from "@/models/news";
+import { Category } from "@/models/category";
 import { ActivityLog } from "@/models/activity-log";
+import { sendPushNotification } from "@/lib/push-notifications";
+
+async function notifyBreakingNews(news: {
+  status: string;
+  isBreaking: boolean;
+  titleBn?: string;
+  title: string;
+  description: string;
+  slug: string;
+}) {
+  if (news.status !== "published" || !news.isBreaking) return;
+  try {
+    await sendPushNotification("breaking-news", {
+      title: news.titleBn || news.title,
+      body: news.description,
+      href: `/news/${news.slug}`,
+    });
+  } catch (error) {
+    console.error("[news] Breaking-news push notification failed", error);
+  }
+}
 
 async function logAction(
   dbUserId: Types.ObjectId,
@@ -27,7 +50,6 @@ async function logAction(
 }
 
 export async function createNews(formData: FormData) {
-  const { dbUser } = await requirePermission("news.create");
   const input = createNewsSchema.parse({
     title: formData.get("title"),
     titleBn: formData.get("titleBn") || undefined,
@@ -58,20 +80,32 @@ export async function createNews(formData: FormData) {
       ogImage: formData.get("seoOgImage") || undefined,
     },
   });
+  const { dbUser } = await requirePermission("news.create");
+  if (input.status === "published") await requirePermission("news.publish");
 
   await connectToDatabase();
+  const category = await Category.findOne({ _id: input.category, isActive: true, deletedAt: null })
+    .select("slug")
+    .lean()
+    .exec();
+  if (!category) throw new Error("Choose an active category before creating this story.");
   const news = await News.create({
     ...input,
+    publishedAt: input.status === "published" ? (input.publishedAt ?? new Date()) : input.publishedAt,
     author: dbUser._id,
   });
   await logAction(dbUser._id, "news.create", news._id, `Created news "${news.title}".`);
+  await notifyBreakingNews(news);
   revalidatePath("/admin");
   revalidatePath("/admin/news");
   revalidatePath("/");
+  revalidatePath("/sports");
+  revalidatePath("/latest");
+  revalidatePath(`/category/${category.slug}`);
+  redirect("/admin/news");
 }
 
 export async function updateNews(id: string, formData: FormData) {
-  await requirePermission("news.edit");
   const input = createNewsSchema.parse({
     title: formData.get("title"),
     titleBn: formData.get("titleBn") || undefined,
@@ -102,24 +136,40 @@ export async function updateNews(id: string, formData: FormData) {
       ogImage: formData.get("seoOgImage") || undefined,
     },
   });
+  const { dbUser } = await requirePermission("news.edit");
+  if (input.status === "published") await requirePermission("news.publish");
   await connectToDatabase();
+  const category = await Category.findOne({ _id: input.category, isActive: true, deletedAt: null })
+    .select("slug")
+    .lean()
+    .exec();
+  if (!category) throw new Error("Choose an active category before saving this story.");
   const news = await News.findOneAndUpdate(
     { _id: id, deletedAt: null },
-    { $set: input },
+    { $set: { ...input, publishedAt: input.status === "published" ? (input.publishedAt ?? new Date()) : input.publishedAt } },
     { new: true, runValidators: true },
   ).exec();
   if (!news) throw new Error("News not found.");
-  const { dbUser } = await requirePermission("news.edit");
   await logAction(dbUser._id, "news.update", news._id, `Updated news "${news.title}".`);
   revalidatePath("/admin");
   revalidatePath("/admin/news");
   revalidatePath(`/news/${news.slug}`);
+  revalidatePath("/");
+  revalidatePath("/sports");
+  revalidatePath("/latest");
+  revalidatePath(`/category/${category.slug}`);
+  redirect(`/admin/news/${news._id.toString()}`);
 }
 
 export async function setNewsStatus(id: string, status: "draft" | "pending" | "published" | "rejected" | "archived") {
   const permission = status === "published" ? "news.publish" : "news.edit";
   const { dbUser } = await requirePermission(permission);
   await connectToDatabase();
+  const previous = await News.findOne({ _id: id, deletedAt: null })
+    .select("status category slug")
+    .lean()
+    .exec();
+  if (!previous) throw new Error("News not found.");
   const updates: Record<string, unknown> = { status };
   if (status === "published") updates.publishedAt = new Date();
   const news = await News.findOneAndUpdate(
@@ -128,10 +178,18 @@ export async function setNewsStatus(id: string, status: "draft" | "pending" | "p
     { new: true },
   ).exec();
   if (!news) throw new Error("News not found.");
+  if (previous.status !== "published") await notifyBreakingNews(news);
   await logAction(dbUser._id, "news.status", news._id, `Changed news status to ${status}.`);
   revalidatePath("/admin");
   revalidatePath("/admin/news");
   revalidatePath(`/news/${news.slug}`);
+  revalidatePath("/");
+  revalidatePath("/sports");
+  revalidatePath("/latest");
+  const category = previous.category
+    ? await Category.findById(previous.category).select("slug").lean().exec()
+    : null;
+  if (category) revalidatePath(`/category/${category.slug}`);
 }
 
 export async function toggleNewsFlag(id: string, flag: "isFeatured" | "isBreaking" | "isTrending") {
@@ -141,9 +199,35 @@ export async function toggleNewsFlag(id: string, flag: "isFeatured" | "isBreakin
   if (!news) throw new Error("News not found.");
   news[flag] = !news[flag];
   await news.save();
+  if (flag === "isBreaking" && news.isBreaking) {
+    await notifyBreakingNews(news);
+  }
   revalidatePath("/admin");
   revalidatePath("/admin/news");
   revalidatePath("/");
+}
+
+export async function setHomepageLead(id: string, formData: FormData) {
+  void formData;
+  const { dbUser } = await requirePermission("news.edit");
+  await connectToDatabase();
+  const selected = await News.findOne({
+    _id: id,
+    status: "published",
+    deletedAt: null,
+    publishedAt: { $lte: new Date() },
+  }).exec();
+  if (!selected) throw new Error("Choose a published story for the homepage lead.");
+
+  await News.updateMany(
+    { isFeatured: true, _id: { $ne: selected._id } },
+    { $set: { isFeatured: false } },
+  ).exec();
+  selected.isFeatured = true;
+  await selected.save();
+  await logAction(dbUser._id, "news.homepage-lead", selected._id, `Set "${selected.title}" as the homepage lead.`);
+  revalidatePath("/");
+  revalidatePath("/admin/news");
 }
 
 export async function archiveNews(id: string) {
@@ -158,6 +242,13 @@ export async function archiveNews(id: string) {
   await logAction(dbUser._id, "news.archive", news._id, `Archived news "${news.title}".`);
   revalidatePath("/admin");
   revalidatePath("/admin/news");
+  revalidatePath("/");
+  revalidatePath("/sports");
+  revalidatePath("/latest");
+  revalidatePath(`/news/${news.slug}`);
+  const category = await Category.findById(news.category).select("slug").lean().exec();
+  if (category) revalidatePath(`/category/${category.slug}`);
+  redirect("/admin/news");
 }
 
 export async function bulkNewsAction(ids: string[], action: "publish" | "draft" | "archive") {

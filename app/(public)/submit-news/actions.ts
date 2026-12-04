@@ -110,7 +110,7 @@ export async function submitUserNews(formData: FormData) {
     summary: `Received public news submission "${submission.title}".`,
   });
   await notifySubmissionRoles(
-    ["moderator", "admin", "super-admin"],
+    ["admin"],
     submission._id,
     "New user-submitted news",
     `"${submission.title}" is waiting for moderation.`,

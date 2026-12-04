@@ -5,17 +5,12 @@ import { Schema } from "mongoose";
 import { defineModel } from "@/models/model";
 
 export type UserRole =
-  | "super-admin"
   | "admin"
-  | "editor"
-  | "reporter"
-  | "moderator"
-  | "advertiser"
-  | "contributor";
+  | "user";
 
 export interface UserFields {
-  clerkId: string;
-  email?: string;
+  email: string;
+  passwordHash: string;
   displayName: string;
   username?: string;
   avatarUrl?: string;
@@ -28,23 +23,15 @@ export interface UserFields {
 
 const userSchema = new Schema<UserFields>(
   {
-    clerkId: { type: String, required: true, trim: true },
-    email: { type: String, trim: true, lowercase: true },
+    email: { type: String, required: true, trim: true, lowercase: true },
+    passwordHash: { type: String, required: true, select: false },
     displayName: { type: String, required: true, trim: true, maxlength: 120 },
     username: { type: String, trim: true, lowercase: true, maxlength: 40 },
     avatarUrl: { type: String, trim: true },
     role: {
       type: String,
-      enum: [
-        "super-admin",
-        "admin",
-        "editor",
-        "reporter",
-        "moderator",
-        "advertiser",
-        "contributor",
-      ],
-      default: "contributor",
+      enum: ["admin", "user"],
+      default: "user",
       required: true,
     },
     isActive: { type: Boolean, default: true, required: true },
@@ -53,8 +40,7 @@ const userSchema = new Schema<UserFields>(
   { timestamps: true },
 );
 
-userSchema.index({ clerkId: 1 }, { unique: true });
-userSchema.index({ email: 1 }, { unique: true, sparse: true });
+userSchema.index({ email: 1 }, { unique: true });
 userSchema.index({ username: 1 }, { unique: true, sparse: true });
 userSchema.index({ role: 1, isActive: 1 });
 

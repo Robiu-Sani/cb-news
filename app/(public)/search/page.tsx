@@ -17,8 +17,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     <main className="mx-auto max-w-[1180px] px-4 py-8 sm:px-6">
       <SectionHeading title={q ? `“${q}” এর ফলাফল` : "খোঁজ করুন"} />
       <form action="/search" className="mb-8 flex gap-2">
-        <input name="q" defaultValue={q} placeholder="সংবাদ খুঁজুন" className="h-12 min-w-0 flex-1 rounded-lg border bg-card px-4" />
-        <button className="h-12 rounded-lg bg-primary px-5 text-sm font-bold text-primary-foreground" type="submit">খুঁজুন</button>
+        <input name="q" defaultValue={q} placeholder="সংবাদ খুঁজুন" className="h-12 min-w-0 flex-1 rounded border bg-card px-4" />
+        <button className="h-12 rounded bg-primary px-5 text-sm font-bold text-primary-foreground" type="submit">খুঁজুন</button>
       </form>
       {q ? items.length ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

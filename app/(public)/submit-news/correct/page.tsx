@@ -51,7 +51,7 @@ export default async function CorrectSubmissionPage({
             required
             minLength={5}
             maxLength={220}
-            className="mt-2 h-11 w-full rounded-lg border bg-card px-3"
+            className="mt-2 h-11 w-full rounded border bg-card px-3"
           />
         </label>
         <label className="text-sm font-bold">
@@ -63,7 +63,7 @@ export default async function CorrectSubmissionPage({
             minLength={20}
             maxLength={600}
             rows={3}
-            className="mt-2 w-full rounded-lg border bg-card px-3 py-3"
+            className="mt-2 w-full rounded border bg-card px-3 py-3"
           />
         </label>
         <label className="text-sm font-bold">
@@ -75,10 +75,10 @@ export default async function CorrectSubmissionPage({
             minLength={50}
             maxLength={50000}
             rows={10}
-            className="mt-2 w-full rounded-lg border bg-card px-3 py-3"
+            className="mt-2 w-full rounded border bg-card px-3 py-3"
           />
         </label>
-        <button className="h-12 rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+        <button className="h-12 rounded bg-primary text-sm font-bold text-primary-foreground">
           সংশোধিত সংবাদ জমা দিন
         </button>
       </form>

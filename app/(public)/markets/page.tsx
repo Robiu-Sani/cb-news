@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { SectionHeading } from "@/components/public/section-heading";
+import { getGoldMarketData } from "@/lib/market/gold-api";
 import { pricePerGramFromBhori } from "@/lib/market/units";
 import { listLatestMarketData, listLatestMarketOverviews } from "@/repositories/market-data";
 
@@ -41,19 +42,37 @@ export default async function MarketsPage() {
   await connection();
   let items: Awaited<ReturnType<typeof listLatestMarketData>> = [];
   let overviews: Awaited<ReturnType<typeof listLatestMarketOverviews>> = [];
+  let automaticFx: Awaited<ReturnType<typeof getGoldMarketData>> = {
+    spot: null,
+    goldHistory: [],
+    usdBdtHistory: [],
+    errors: [],
+  };
   let unavailable = false;
-  try {
-    [items, overviews] = await Promise.all([
-      listLatestMarketData(),
-      listLatestMarketOverviews(),
-    ]);
-  } catch (error) {
+  const [marketResult, fxResult] = await Promise.allSettled([
+    Promise.all([listLatestMarketData(), listLatestMarketOverviews()]),
+    getGoldMarketData(),
+  ]);
+  if (marketResult.status === "fulfilled") {
+    [items, overviews] = marketResult.value;
+  } else {
+    const error = marketResult.reason;
     console.error("[markets] Unable to load market data", error);
     unavailable = true;
+  }
+  if (fxResult.status === "fulfilled") {
+    automaticFx = fxResult.value;
+  } else {
+    console.error("[markets] Unable to load automatic USD/BDT data", fxResult.reason);
   }
 
   const gold = items.filter((item) => item.kind === "gold");
   const rates = items.filter((item) => item.kind === "exchange-rate");
+  const lastFxHistory = automaticFx.usdBdtHistory.at(-1);
+  const automaticUsdBdt = automaticFx.spot?.usdBdtRate ?? lastFxHistory?.rate ?? null;
+  const automaticFxDate = automaticFx.spot?.usdBdtRate
+    ? automaticFx.spot.updatedAt
+    : lastFxHistory?.date;
   const stocks = items.filter(
     (item) => item.kind === "stock" || item.kind === "index",
   );
@@ -72,7 +91,7 @@ export default async function MarketsPage() {
     <main className="mx-auto max-w-[1180px] px-4 py-8 sm:px-6">
       <SectionHeading title="বাজার ও অর্থনীতি" />
       {unavailable ? (
-        <p className="mb-6 rounded-xl border p-5 text-sm text-muted-foreground">
+        <p className="mb-6 rounded border p-5 text-sm text-muted-foreground">
           বাজারের তথ্য এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।
         </p>
       ) : null}
@@ -82,7 +101,7 @@ export default async function MarketsPage() {
         {gold.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {gold.map((item) => (
-              <article key={item.symbol} className="rounded-xl border bg-card p-5">
+              <article key={item.symbol} className="rounded border bg-card p-5">
                 <p className="text-sm font-semibold text-muted-foreground">
                   {item.name ?? item.symbol}
                 </p>
@@ -107,8 +126,8 @@ export default async function MarketsPage() {
 
       <section className="mb-10">
         <SectionHeading title="বিনিময় হার" />
-        {rates.length ? (
-          <div className="overflow-x-auto rounded-xl border">
+        {automaticUsdBdt !== null || rates.length ? (
+          <div className="overflow-x-auto rounded border">
             <table className="w-full text-left text-sm">
               <thead className="bg-secondary/60">
                 <tr>
@@ -119,7 +138,20 @@ export default async function MarketsPage() {
                 </tr>
               </thead>
               <tbody>
-                {rates.map((item) => (
+                {automaticUsdBdt !== null ? (
+                  <tr className="border-t" key="automatic-usd-bdt">
+                    <td className="p-3 font-semibold">USD/BDT · API</td>
+                    <td className="p-3">1 USD = {formatPrice(automaticUsdBdt, "BDT")}</td>
+                    <td className="p-3">{automaticFx.spot?.usdBdtRate !== null && automaticFx.spot?.usdBdtRate !== undefined ? (automaticFx.spot.isStale ? "cached" : "live") : "cached"}</td>
+                    <td className="p-3">
+                      <a className="underline" href={automaticFx.spot?.usdBdtRate !== null && automaticFx.spot?.usdBdtRate !== undefined ? "https://xaus.com/api/" : "https://fxconverter.tech/developers"} rel="noreferrer" target="_blank">
+                        {automaticFx.spot?.usdBdtRate !== null && automaticFx.spot?.usdBdtRate !== undefined ? "XAUS spot API" : "FX Converter history"}
+                      </a>
+                      {automaticFxDate ? <span className="text-muted-foreground"> · {automaticFxDate}</span> : null}
+                    </td>
+                  </tr>
+                ) : null}
+                {rates.filter((item) => item.symbol.toUpperCase() !== "USD_BDT").map((item) => (
                   <tr key={item.symbol} className="border-t">
                     <td className="p-3 font-semibold">{item.name ?? item.symbol}</td>
                     <td className="p-3">
@@ -146,7 +178,7 @@ export default async function MarketsPage() {
           {(["DSE", "CSE"] as const).map((exchange) => {
             const overview = currentOverview(exchange);
             return (
-              <article key={exchange} className="rounded-xl border bg-card p-5">
+              <article key={exchange} className="rounded border bg-card p-5">
                 <h3 className="text-lg font-bold">
                   {exchange === "DSE" ? "ঢাকা স্টক এক্সচেঞ্জ" : "চট্টগ্রাম স্টক এক্সচেঞ্জ"}
                 </h3>
@@ -226,7 +258,7 @@ function MarketList({
   items: Awaited<ReturnType<typeof listLatestMarketData>>;
 }) {
   return (
-    <article className="rounded-xl border bg-card p-5">
+    <article className="rounded border bg-card p-5">
       <h3 className="mb-3 font-bold">{title}</h3>
       {items.length ? (
         <ul className="space-y-3">
@@ -281,7 +313,7 @@ function MarketList({
 
 function Unavailable({ message }: { message: string }) {
   return (
-    <p className="rounded-xl border p-5 text-sm text-muted-foreground">
+    <p className="rounded border p-5 text-sm text-muted-foreground">
       {message}
     </p>
   );

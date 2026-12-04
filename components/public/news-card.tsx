@@ -32,11 +32,11 @@ export function NewsCard({
   return (
     <article className={featured ? "group" : "group grid grid-cols-[112px_1fr] gap-3 border-b pb-4 sm:grid-cols-[150px_1fr]"}>
       {item.featuredImage ? (
-        <Link href={`/news/${item.slug}`} className={featured ? "relative block aspect-[16/10] overflow-hidden rounded-lg" : "relative block aspect-[4/3] overflow-hidden rounded-lg"}>
+        <Link href={`/news/${item.slug}`} className={featured ? "relative block aspect-[16/10] overflow-hidden rounded" : "relative block aspect-[4/3] overflow-hidden rounded"}>
           <Image src={item.featuredImage} alt="" fill sizes={featured ? "(max-width: 768px) 100vw, 50vw" : "(max-width: 768px) 112px, 150px"} className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
         </Link>
       ) : (
-        <Link href={`/news/${item.slug}`} className={featured ? "grid aspect-[16/10] place-items-center rounded-lg bg-secondary text-sm text-muted-foreground" : "grid aspect-[4/3] place-items-center rounded-lg bg-secondary text-xs text-muted-foreground"}>
+        <Link href={`/news/${item.slug}`} className={featured ? "grid aspect-[16/10] place-items-center rounded bg-secondary text-sm text-muted-foreground" : "grid aspect-[4/3] place-items-center rounded bg-secondary text-xs text-muted-foreground"}>
           ছবি নেই
         </Link>
       )}

@@ -12,24 +12,16 @@ const optionalUrl = z.preprocess(
   z.url().optional(),
 );
 
-const optionalCacheTtlDays = z.preprocess(
-  (value) => (value === "" || value === undefined ? undefined : Number(value)),
-  z.number().int().min(3).max(7).optional(),
-);
-
 const serverEnvironmentSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     MONGODB_URI: optionalString,
-    CLERK_SECRET_KEY: optionalString,
-    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: optionalString,
-    CLERK_WEBHOOK_SIGNING_SECRET: optionalString,
-    CLERK_WEBHOOK_SECRET: optionalString,
-    SUPER_ADMIN_CLERK_IDS: optionalString,
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: optionalString,
+    VAPID_PRIVATE_KEY: optionalString,
+    VAPID_SUBJECT: optionalString,
     CLOUDINARY_CLOUD_NAME: optionalString,
     CLOUDINARY_API_KEY: optionalString,
     CLOUDINARY_API_SECRET: optionalString,
-    NEWSDATA_API_KEY: optionalString,
     YOUTUBE_API_KEY: optionalString,
     YOUTUBE_CHANNEL_ID: optionalString,
     GOLD_PRICE_API_KEY: optionalString,
@@ -37,9 +29,12 @@ const serverEnvironmentSchema = z
     MARKET_API_KEY: optionalString,
     MARKET_API_BASE_URL: optionalUrl,
     CRON_SECRET: optionalString,
+    ADVERTISEMENT_TRACKING_SECRET: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().trim().min(32).optional(),
+    ),
     UPSTASH_REDIS_REST_URL: optionalUrl,
     UPSTASH_REDIS_REST_TOKEN: optionalString,
-    NEWS_CACHE_TTL_DAYS: optionalCacheTtlDays,
   })
   .superRefine((env, context) => {
     const requireTogether = (names: (keyof typeof env)[]) => {
@@ -53,7 +48,11 @@ const serverEnvironmentSchema = z
       }
     };
 
-    requireTogether(["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]);
+    requireTogether([
+      "NEXT_PUBLIC_VAPID_PUBLIC_KEY",
+      "VAPID_PRIVATE_KEY",
+      "VAPID_SUBJECT",
+    ]);
     requireTogether([
       "CLOUDINARY_CLOUD_NAME",
       "CLOUDINARY_API_KEY",
@@ -61,6 +60,17 @@ const serverEnvironmentSchema = z
     ]);
     requireTogether(["MARKET_API_KEY", "MARKET_API_BASE_URL"]);
     requireTogether(["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]);
+    if (
+      env.VAPID_SUBJECT &&
+      !env.VAPID_SUBJECT.startsWith("mailto:") &&
+      !env.VAPID_SUBJECT.startsWith("https://")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "VAPID_SUBJECT must be a mailto: address or HTTPS URL.",
+        path: ["VAPID_SUBJECT"],
+      });
+    }
   });
 
 export type ServerEnvironment = z.infer<typeof serverEnvironmentSchema>;

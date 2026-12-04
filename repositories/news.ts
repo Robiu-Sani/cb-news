@@ -6,6 +6,7 @@ import { z } from "zod";
 import { connectToDatabase } from "@/lib/mongodb";
 import { News } from "@/models/news";
 import { Category } from "@/models/category";
+import "@/models/user";
 
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const pageInputSchema = z.object({
@@ -55,6 +56,7 @@ export async function listPublishedNewsPage(input: unknown = {}) {
     )
     .sort({ publishedAt: -1, _id: -1 })
     .limit(limit + 1)
+    .populate({ path: "category", select: "name nameBn slug" })
     .lean()
     .exec();
   const hasMore = rows.length > limit;
@@ -131,7 +133,7 @@ export async function listNewsByCategorySlug(slug: string, limit = 24) {
     slug,
     isActive: true,
     deletedAt: null,
-  }).select("_id name nameBn slug").lean().exec();
+  }).select("_id name nameBn slug description image seo").lean().exec();
   if (!category) return { category: null, items: [] };
 
   const items = await News.find({
@@ -219,11 +221,11 @@ export async function incrementAndGetAdjacentNews(slug: string) {
       publishedAt: { $lte: new Date() },
     },
     { $inc: { views: 1 } },
-    { new: true },
+    { returnDocument: "after" },
   )
-    .select("title titleBn slug description content featuredImage gallery author category subCategory tags sourceType sourceName originalUrl language publishedAt seo views")
+    .select("title titleBn slug description content featuredImage gallery author category subCategory tags sourceType sourceName originalUrl language publishedAt updatedAt seo views")
     .populate({ path: "author", select: "displayName username avatarUrl" })
-    .populate({ path: "category", select: "name nameBn slug" })
+    .populate({ path: "category", select: "name nameBn slug description" })
     .populate({ path: "subCategory", select: "name nameBn slug" })
     .lean()
     .exec();

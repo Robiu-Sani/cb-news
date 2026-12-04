@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { requirePermission } from "@/lib/clerk";
+import { requirePermission } from "@/lib/auth";
 import { getSportsProviderStatus } from "@/lib/sports/service";
 
 export default async function AdminMarketApisPage() {
@@ -20,7 +20,7 @@ export default async function AdminMarketApisPage() {
         </p>
       </header>
       <div className="grid gap-4 md:grid-cols-2">
-        <article className="rounded-xl border bg-card p-5">
+        <article className="rounded border bg-card p-5">
           <h2 className="text-lg font-semibold">{sports.providerName}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {sports.enabled ? "Enabled" : "Disabled"} · {sports.requestsToday}/
@@ -33,17 +33,13 @@ export default async function AdminMarketApisPage() {
             Provider settings and sync
           </Link>
         </article>
-        <article className="rounded-xl border bg-card p-5">
+        <article className="rounded border bg-card p-5">
           <h2 className="text-lg font-semibold">Gold, FX and DSE/CSE</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Automated sources are disabled until reliable providers with
-            suitable usage and redistribution rights are verified. Source
-            attribution and manual/delayed records are supported.
+            Gold and USD/BDT exchange data load automatically from the configured public data APIs. Stock exchange data is shown with its published source and status.
           </p>
           <div className="mt-4 flex flex-wrap gap-3 text-sm">
-            <Link className="text-primary underline" href="/admin/gold">Gold</Link>
-            <Link className="text-primary underline" href="/admin/exchange-rates">Exchange rates</Link>
-            <Link className="text-primary underline" href="/admin/stock-market">Stock market</Link>
+            <Link className="text-primary underline" href="/markets">View market data</Link>
           </div>
         </article>
       </div>

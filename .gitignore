@@ -32,7 +32,9 @@ yarn-error.log*
 
 # env files
 .env*
-!.env.example
+
+# Local external-news cache
+/data/*.db*
 
 # vercel
 .vercel

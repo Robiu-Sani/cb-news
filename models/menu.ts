@@ -11,6 +11,7 @@ export interface MenuItemFields {
   order: number;
   isVisible: boolean;
   isExternal: boolean;
+  children?: MenuItemFields[];
 }
 
 export interface MenuFields {
@@ -34,6 +35,9 @@ const menuItemSchema = new Schema<MenuItemFields>(
   },
   { _id: false },
 );
+menuItemSchema.add({
+  children: { type: [menuItemSchema], default: [] },
+});
 
 const menuSchema = new Schema<MenuFields>(
   {

@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { connectToDatabase } from "@/lib/mongodb";
+import { sendPushNotification } from "@/lib/push-notifications";
 import { getSportsProvider } from "@/lib/sports/providers";
 import {
   hasSportsDailyQuota,
@@ -184,6 +185,7 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
     ? new Date(state.requestWindowStartedAt)
     : null;
   let requestsInWindow = state.requestsInWindow;
+  const liveTransitions: string[] = [];
   try {
     const provider = getSportsProvider(providerKey);
     const dates = scheduleDates(now);
@@ -258,6 +260,28 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
         const fetchedAt = new Date();
         const expiresAt = new Date(fetchedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
         if (found.length) {
+          const previousLiveEvents = await SportsMatch.find({
+            provider: providerKey,
+            providerEventId: {
+              $in: found.map((event) => event.providerEventId),
+            },
+            isLiveFromSource: true,
+          })
+            .select("providerEventId")
+            .lean()
+            .exec();
+          const alreadyLive = new Set(
+            previousLiveEvents.map((event) => event.providerEventId),
+          );
+          for (const event of found) {
+            if (
+              event.isLiveFromSource &&
+              !alreadyLive.has(event.providerEventId) &&
+              liveTransitions.length < 5
+            ) {
+              liveTransitions.push(`${event.homeTeam} vs ${event.awayTeam}`);
+            }
+          }
           await SportsMatch.bulkWrite(
             found.map((event) => ({
               updateOne: {
@@ -306,6 +330,17 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
         $unset: { lastError: 1 },
       },
     ).exec();
+    if (liveTransitions.length) {
+      try {
+        await sendPushNotification("sports-alerts", {
+          title: "Live sports update",
+          body: `${liveTransitions.join("; ")} ${liveTransitions.length === 1 ? "is" : "are"} live.`,
+          href: "/sports",
+        });
+      } catch (pushError) {
+        console.error("[sports] Live-match push notification failed", pushError);
+      }
+    }
     return { status: "fetched" as const, requests, events };
   } catch (error) {
     await SportsProviderState.updateOne(
