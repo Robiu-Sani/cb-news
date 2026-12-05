@@ -13,7 +13,6 @@
     "db:seed:categories": "node --conditions=react-server --import tsx scripts/seed-categories.ts",
     "db:seed:news": "node --env-file=.env --conditions=react-server --import tsx scripts/seed-news.ts",
     "db:seed:sitewide-advertising": "node --env-file=.env --conditions=react-server --import tsx scripts/seed-sitewide-advertising.ts",
-    "db:migrate:external-news": "node --env-file=.env --conditions=react-server --import tsx scripts/migrate-external-news.ts",
     "test:models": "node --conditions=react-server --import tsx --test tests/models.test.ts",
     "test:auth": "node --conditions=react-server --import tsx --test tests/authz.test.ts tests/auth.test.ts",
     "test:external-news": "node --conditions=react-server --import tsx --test tests/external-news.test.ts tests/external-news-cache.test.ts",
@@ -52,7 +51,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@libsql/client": "^0.18.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

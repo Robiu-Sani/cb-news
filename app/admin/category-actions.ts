@@ -52,7 +52,7 @@ export async function updateCategory(id: string, formData: FormData) {
   const category = await Category.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: categoryInput(formData) },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!category) throw new Error("Category not found.");
   await ActivityLog.create({

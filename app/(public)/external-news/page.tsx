@@ -3,7 +3,6 @@ import { connection } from "next/server";
 
 import { ExternalNewsArchive } from "@/components/public/external-news-archive";
 import { ExternalNewsAdvertisement } from "@/components/public/external-news-advertisement";
-import { syncExternalNews } from "@/lib/external-news/service";
 import {
   listExternalNewsKeywords,
   listExternalNewsPage,
@@ -16,15 +15,23 @@ export const metadata: Metadata = {
 
 export default async function ExternalNewsArchivePage() {
   await connection();
+  let initialPage: Awaited<ReturnType<typeof listExternalNewsPage>> = {
+    items: [],
+    limit: 30,
+    page: 1,
+    total: 0,
+    totalPages: 0,
+    hasMore: false,
+  };
+  let recommendedKeywords: Awaited<ReturnType<typeof listExternalNewsKeywords>> = [];
   try {
-    await syncExternalNews("refresh", { bypassMinimumInterval: true });
+    [initialPage, recommendedKeywords] = await Promise.all([
+      listExternalNewsPage({ limit: 30 }),
+      listExternalNewsKeywords(24),
+    ]);
   } catch (error) {
-    console.warn("[public] External news refresh failed; showing cached articles.", error);
+    console.error("[public] Unable to load cached external news", error);
   }
-  const [initialPage, recommendedKeywords] = await Promise.all([
-    listExternalNewsPage({ limit: 30 }),
-    listExternalNewsKeywords(24),
-  ]);
 
   return (
     <main className="mx-auto w-full max-w-[1180px] px-4 py-8 sm:px-6 lg:px-8">

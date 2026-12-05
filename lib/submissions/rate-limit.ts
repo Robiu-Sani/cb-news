@@ -48,7 +48,7 @@ export async function consumeSubmissionRateLimit(options: {
         expiresAt: expiry,
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (reset) return;
 
@@ -59,7 +59,7 @@ export async function consumeSubmissionRateLimit(options: {
       count: { $lt: options.maximum },
     },
     { $inc: { count: 1 } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (incremented) return;
 
@@ -78,7 +78,7 @@ export async function consumeSubmissionRateLimit(options: {
         count: { $lt: options.maximum },
       },
       { $inc: { count: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
     if (retried) return;
     throw new ApiError("Submission rate limit exceeded. Please try again later.", 429);
@@ -108,7 +108,7 @@ export async function consumeSubmissionRateLimit(options: {
         count: { $lt: options.maximum },
       },
       { $inc: { count: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
     if (!retried) {
       throw new ApiError("Submission rate limit exceeded. Please try again later.", 429);

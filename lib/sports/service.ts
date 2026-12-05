@@ -50,7 +50,7 @@ export async function getSportsProviderStatus() {
           quotaDay: utcDay(new Date()),
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
     )
       .select("-lockToken")
       .lean()
@@ -106,7 +106,7 @@ export async function updateSportsProviderSettings(input: {
         quotaDay: utcDay(new Date()),
       },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   )
     .select("-lockToken")
     .lean()
@@ -132,7 +132,7 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
         quotaDay: today,
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
   )
     .select("-lockToken")
     .lean()
@@ -171,7 +171,7 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
         lockedUntil: new Date(now.getTime() + syncLockDurationMs),
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   )
     .select("+lockToken")
     .lean()
@@ -242,7 +242,7 @@ export async function syncSportsMatches(options: { force?: boolean } = {}) {
               ? { $inc: { requestsInWindow: 1 } }
               : {}),
           },
-          { new: true },
+          { returnDocument: "after" },
         )
           .lean()
           .exec();

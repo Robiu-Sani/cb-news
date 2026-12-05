@@ -31,7 +31,7 @@ authentication, and media integrations validate their configuration when used.
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Server-side Cloudinary access; configure all three together. |
 | `NEWSDATA_API_KEY` | Server-only NewsData.io API access; never expose it to browser code. |
 | `NEWSDATA_DAILY_LIMIT` | Optional NewsData.io daily request ceiling (default 200; never exceeds 200). |
-| `NEWSDATA_MIN_FETCH_INTERVAL` | Minimum seconds between manual/cron sync attempts (default 300); homepage visits refresh immediately, subject to quota and sync locking. |
+| `NEWSDATA_MIN_FETCH_INTERVAL` | Minimum seconds between provider sync attempts (default 300); public pages only read the MongoDB cache. |
 | `EXTERNAL_NEWS_MAX_STORAGE` | Maximum unique external-news cache records in MongoDB (default 2000). |
 | `EXTERNAL_NEWS_TIMEZONE` | Quota reset timezone (default `Asia/Dhaka`). |
 | `YOUTUBE_API_KEY`, `YOUTUBE_CHANNEL_ID` | Optional YouTube Data API integration. |
@@ -88,31 +88,14 @@ The MongoDB cache holds at most 2,000 unique articles by default, deduplicates
 by `article_id`, and deletes the oldest excess records after each successful
 insert. The 200-request default is converted to an effective 190-request limit
 to keep a safety margin. Quota counters reset in the configured timezone
-(default `Asia/Dhaka`). Synchronization uses a process lock and an atomic,
-expiring MongoDB lock so concurrent Vercel function instances cannot start the
-same provider sync at once.
+(default `Asia/Dhaka`). Synchronization uses an atomic, expiring MongoDB lock so
+concurrent Vercel function instances cannot start the same provider sync at
+once.
 
 Public endpoints and pages read MongoDB only and never call NewsData.io. Provider
 calls occur only through the protected admin sync action or cron route. Infinite
 scroll and combined search/category/source/date filters are served through
 `/api/public/external-news`.
-
-### Migrating the old local SQLite cache
-
-The application no longer reads or writes SQLite. To preserve the existing local
-cache, stop local app processes and back up `data/external-news.db` before
-migrating. Set `MONGODB_URI` in the ignored root `.env` file and run:
-
-```bash
-npm run db:migrate:external-news
-```
-
-The migration reads `EXTERNAL_NEWS_DATABASE_URL` if set, otherwise it reads
-`file:./data/external-news.db`. It imports articles and non-lock metadata with
-insert-only upserts, so existing MongoDB records are not overwritten and reruns
-are safe. Temporary synchronization lock state is deliberately not imported.
-The script reports source/imported/target counts and leaves the SQLite file
-untouched so you can verify MongoDB before archiving or deleting the old file.
 
 ## First-party advertisements
 
@@ -137,12 +120,15 @@ content insertion, and CTR behavior tests.
 
 The protected admin page is `/admin/external-news` and requires the existing
 `api.manage` permission. It shows MongoDB storage usage, quota usage, sync state,
-and cached articles, and supports manual sync and deletion. Homepage requests
-refresh the latest NewsData.io batch of 10 articles before reading the MongoDB
-cache; the daily limit remains capped at 200 provider requests. The Next.js Route
-Handler at `/api/cron/external-news` accepts `GET` or `POST` with
-`Authorization: Bearer <CRON_SECRET>`. Schedule it according to
-`NEWSDATA_MIN_FETCH_INTERVAL`; it will not send provider requests sooner.
+and cached articles, and supports manual sync and deletion. The homepage and
+external-news archive read MongoDB cache only; provider requests run only from
+the admin sync action or the protected `/api/cron/external-news` route. The
+route accepts `GET` or `POST` with `Authorization: Bearer <CRON_SECRET>` and
+skips requests while a sync is active or the configured minimum interval has
+not elapsed. The distributed MongoDB lock expires after five minutes and can
+only be released by its owner. No Vercel Cron schedule is declared in this
+repository; configure a scheduler if automatic refresh is required. The daily
+provider limit remains capped at 200 requests.
 
 ## CMS, SEO, and PWA
 
@@ -336,9 +322,9 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 Set `MONGODB_URI` in the Vercel project's server-side environment variables for
 each deployment environment. It must point to the MongoDB database containing
-the application data and the migrated external-news cache. No SQLite or Turso
-variables are required at runtime. If using MongoDB Atlas, configure network
-access for the Vercel deployment. Redeploy after changing environment variables.
+the application data and external-news cache. If using MongoDB Atlas, configure
+network access for the Vercel deployment. Redeploy after changing environment
+variables.
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 

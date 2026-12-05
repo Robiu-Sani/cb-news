@@ -136,7 +136,7 @@ export async function safelyDeleteAdvertiser(formData: FormData) {
   const advertiser = await Advertiser.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { status: "inactive", deletedAt: new Date() } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!advertiser) throw new Error("Advertiser not found.");
   await recordAdminAction(
@@ -269,7 +269,7 @@ export async function saveAdvertisementPlacement(formData: FormData) {
   const slot = await AdvertisementPlacement.findOneAndUpdate(
     { slotId: input.slotId },
     { $set: input },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   await recordAdminAction(
     dbUser._id,
@@ -331,7 +331,7 @@ export async function saveAdvertisement(formData: FormData) {
             targetPage: "all",
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
       ).exec();
   const placement = await getAdvertisementPlacement(input.placement);
   if (!campaign) throw new Error("Campaign not found.");
@@ -376,7 +376,7 @@ export async function setAdvertisementsEnabled(formData: FormData) {
       $set: { advertisementsEnabled: enabled, updatedBy: dbUser._id },
       $setOnInsert: { key: "global" },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
   ).exec();
   if (!settings) throw new Error("Unable to update advertisement settings.");
   await recordAdminAction(
@@ -395,7 +395,7 @@ export async function archiveAdvertisement(formData: FormData) {
   const advertisement = await Advertisement.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { status: "paused", deletedAt: new Date() } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!advertisement) throw new Error("Advertisement not found.");
   await recordAdminAction(

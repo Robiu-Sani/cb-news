@@ -37,7 +37,7 @@ async function seedSitewideAdvertising() {
       },
       $setOnInsert: { startsAt: null, endsAt: null },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   if (!campaign) throw new Error("Could not create the sitewide house campaign.");
 
@@ -76,7 +76,7 @@ async function seedSitewideAdvertising() {
         },
         $setOnInsert: { impressions: 0, clicks: 0 },
       },
-      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
     ).exec();
   }
 

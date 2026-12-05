@@ -76,7 +76,7 @@ async function acquireSyncLock(token: string): Promise<boolean> {
         lastAttemptAt: now,
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   return state !== null;
 }
@@ -110,7 +110,7 @@ async function reserveApiRequest(token: string): Promise<boolean> {
       apiRequestsToday: { $lt: dailyApiRequestLimit },
     },
     { $inc: { apiRequestsToday: 1 } },
-    { new: true },
+    { returnDocument: "after" },
   )
     .select("+lockToken")
     .exec();

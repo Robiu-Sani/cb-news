@@ -109,7 +109,7 @@ async function transitionSubmission(
         ? {}
         : { $unset: { correctionTokenHash: 1, correctionTokenExpiresAt: 1 } }),
     },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!updated) throw new Error("Submission changed while it was being reviewed. Reload and retry.");
 
@@ -206,7 +206,7 @@ export async function updateApprovedSubmission(id: string, formData: FormData) {
         },
       },
     },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!updated) throw new Error("Only an approved, unpublished submission can be edited.");
   await ActivityLog.create({
@@ -298,7 +298,7 @@ export async function publishSubmission(id: string, formData: FormData) {
         },
       },
     },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!updated) {
     await News.updateOne(
@@ -337,7 +337,7 @@ export async function updateSubmissionWorkflowSettings(formData: FormData) {
   await SubmissionWorkflowSettings.findOneAndUpdate(
     { key: "user-submissions" },
     { $set: { ...input, updatedBy: dbUser._id }, $setOnInsert: { key: "user-submissions" } },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateSubmissionPages();
 }
@@ -402,7 +402,7 @@ export async function resubmitCorrectedNews(formData: FormData) {
         },
       },
     },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!submission) {
     throw new Error("This correction link is invalid, expired, or already used.");

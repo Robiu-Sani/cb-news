@@ -89,7 +89,21 @@ export function ExternalNewsManager({
             : "Synchronization failed.";
         throw new Error(reason);
       }
-      setMessage("External news synchronization completed.");
+      const result =
+        payload && typeof payload === "object" && "result" in payload
+          ? payload.result
+          : null;
+      const skipped =
+        result && typeof result === "object" && "skipped" in result
+          ? result.skipped
+          : null;
+      setMessage(
+        skipped === "already-running"
+          ? "Another synchronization is running; the cached news remains available."
+          : skipped === "minimum-interval"
+            ? "The latest cache is still within the configured refresh interval."
+            : "External news synchronization completed.",
+      );
       await refreshData(1);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Synchronization failed.");

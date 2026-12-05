@@ -98,7 +98,7 @@ export async function POST(request: Request) {
         },
         $setOnInsert: { endpoint: input.subscription.endpoint },
       },
-      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
     ).exec();
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

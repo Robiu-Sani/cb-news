@@ -78,7 +78,7 @@ export async function saveWebsiteSettings(formData: FormData) {
       $set: { ...input, updatedBy: dbUser._id },
       $setOnInsert: { key: "global" },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateSiteSettings();
 }
@@ -133,7 +133,7 @@ export async function saveFooterSettings(formData: FormData) {
       $set: { ...input, updatedBy: dbUser._id },
       $setOnInsert: { key: "global" },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateSiteSettings();
 }
@@ -152,7 +152,7 @@ export async function savePrimaryMenu(formData: FormData) {
       $set: { ...input, updatedBy: dbUser._id },
       $setOnInsert: { key: "primary" },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateSiteSettings();
 }
@@ -234,7 +234,7 @@ export async function archivePageContent(formData: FormData) {
   const page = await PageContent.findOneAndUpdate(
     { _id: id, isSystem: false, deletedAt: null },
     { $set: { deletedAt: new Date(), status: "draft" } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!page) throw new Error("Page not found or built-in pages cannot be removed.");
   revalidatePagePaths(page.slug);
@@ -252,7 +252,7 @@ export async function updateContactMessageStatus(formData: FormData) {
   const message = await ContactMessage.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { status } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!message) throw new Error("Contact message not found.");
   revalidatePath("/admin/contact-messages");
@@ -277,7 +277,7 @@ export async function recordContactReply(formData: FormData) {
       },
       $set: { status: "replied", repliedAt: new Date() },
     },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!message) throw new Error("Contact message not found.");
   revalidatePath("/admin/contact-messages");

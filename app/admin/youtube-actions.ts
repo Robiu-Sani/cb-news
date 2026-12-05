@@ -125,7 +125,7 @@ export async function updateYouTubeChannel(id: string, formData: FormData) {
   const channel = await YouTubeChannel.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: input },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!channel) throw new Error("YouTube channel not found.");
   revalidateYoutubeAdmin();
@@ -138,7 +138,7 @@ export async function deleteYouTubeChannel(id: string) {
   const channel = await YouTubeChannel.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { deletedAt: new Date(), isActive: false } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!channel) throw new Error("YouTube channel not found.");
   await YouTubeVideo.updateMany(
@@ -200,7 +200,7 @@ export async function addManualYouTubeVideo(formData: FormData) {
         deletedAt: null,
       },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateYoutubeAdmin();
 }
@@ -250,7 +250,7 @@ export async function updateYouTubeSyncSettings(formData: FormData) {
   await YouTubeSyncState.findOneAndUpdate(
     { key: "youtube" },
     { $set: input, $setOnInsert: { key: "youtube" } },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
   ).exec();
   revalidateYoutubeAdmin();
 }

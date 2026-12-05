@@ -147,7 +147,7 @@ export async function updateNews(id: string, formData: FormData) {
   const news = await News.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { ...input, publishedAt: input.status === "published" ? (input.publishedAt ?? new Date()) : input.publishedAt } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).exec();
   if (!news) throw new Error("News not found.");
   await logAction(dbUser._id, "news.update", news._id, `Updated news "${news.title}".`);
@@ -175,7 +175,7 @@ export async function setNewsStatus(id: string, status: "draft" | "pending" | "p
   const news = await News.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: updates },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!news) throw new Error("News not found.");
   if (previous.status !== "published") await notifyBreakingNews(news);
@@ -236,7 +236,7 @@ export async function archiveNews(id: string) {
   const news = await News.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { deletedAt: new Date(), status: "archived" } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!news) throw new Error("News not found.");
   await logAction(dbUser._id, "news.archive", news._id, `Archived news "${news.title}".`);

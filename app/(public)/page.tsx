@@ -13,7 +13,6 @@ import {
   type ExternalNewsKeyword,
 } from "@/repositories/external-news";
 import { listNewsFlags, listPublishedNewsPage } from "@/repositories/news";
-import { syncExternalNews } from "@/lib/external-news/service";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
@@ -65,11 +64,6 @@ export default async function HomePage() {
     };
   });
 
-  try {
-    await syncExternalNews("refresh", { bypassMinimumInterval: true });
-  } catch (error) {
-    console.warn("[public] External news refresh failed; showing cached articles.", error);
-  }
   try {
     [externalNews, recommendedKeywords] = await Promise.all([
       listExternalNewsPage({ limit: 30 }),

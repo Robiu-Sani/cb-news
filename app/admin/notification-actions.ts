@@ -14,7 +14,7 @@ export async function markNotificationRead(id: string) {
   const notification = await Notification.findOneAndUpdate(
     { _id: id, user: dbUser._id, readAt: null },
     { $set: { readAt: new Date() } },
-    { new: true },
+    { returnDocument: "after" },
   ).exec();
   if (!notification) throw new Error("Notification not found or already read.");
   revalidatePath("/admin/notifications");

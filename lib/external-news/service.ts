@@ -4,8 +4,11 @@ import { randomUUID, createHash } from "node:crypto";
 
 import { ApiError } from "@/lib/api-error";
 import { connectToDatabase } from "@/lib/mongodb";
+import {
+  acquireExternalNewsSyncLock,
+  releaseExternalNewsSyncLock,
+} from "@/lib/external-news/sync-lock";
 import { ExternalNewsCacheArticle } from "@/models/external-news-cache-article";
-import { ExternalNewsCacheMetadata } from "@/models/external-news-cache-metadata";
 import {
   getExternalNewsMaxStorage,
   getMeta,
@@ -13,7 +16,6 @@ import {
 } from "@/lib/external-news/database";
 
 const EXTERNAL_NEWS_BATCH_SIZE = 10;
-let syncRunning = false;
 
 export interface ExternalNewsProviderStatus {
   key: "newsdata";
@@ -155,68 +157,23 @@ function normalizeArticle(raw: unknown, fetchedAt: string) {
   };
 }
 
-async function acquireSyncLock(): Promise<string | null> {
-  if (syncRunning) return null;
-  syncRunning = true;
-  try {
-    await connectToDatabase();
-    const token = randomUUID();
-    try {
-      const now = new Date();
-      await ExternalNewsCacheMetadata.findOneAndUpdate(
-        {
-          key: "sync_lock",
-          $or: [
-            { lockedUntil: { $exists: false } },
-            { lockedUntil: { $lte: now } },
-          ],
-        },
-        {
-          $set: {
-            lockToken: token,
-            lockedUntil: new Date(now.getTime() + 300_000),
-          },
-          $setOnInsert: { value: "" },
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
-      );
-      return token;
-    } catch (error) {
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === 11000
-      ) {
-        syncRunning = false;
-        return null;
-      }
-      throw error;
-    }
-  } catch (error) {
-    syncRunning = false;
-    throw error;
-  }
-}
-
-async function releaseSyncLock(token: string): Promise<void> {
-  try {
-    await connectToDatabase();
-    await ExternalNewsCacheMetadata.deleteOne({
-      key: "sync_lock",
-      lockToken: token,
-    });
-  } finally {
-    syncRunning = false;
-  }
-}
-
 function effectiveDailyLimit(): number {
   const configured = Number.parseInt(process.env.NEWSDATA_DAILY_LIMIT ?? "", 10);
   const dailyLimit = Number.isInteger(configured) && configured > 0
     ? Math.min(configured, 200)
     : 200;
   return dailyLimit;
+}
+
+function getMinimumFetchIntervalMs(): number {
+  const configured = Number.parseInt(
+    process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "",
+    10,
+  );
+  const seconds = Number.isInteger(configured) && configured >= 0
+    ? configured
+    : 300;
+  return seconds * 1000;
 }
 
 async function resetQuotaIfNeeded(
@@ -233,34 +190,27 @@ async function resetQuotaIfNeeded(
   return { requests, limit };
 }
 
-async function storeArticles(articles: unknown[], fetchedAt: string) {
+async function storeArticles(articles: unknown[], syncFetchedAt: string) {
   await connectToDatabase();
 
   let insertedCount = 0;
   let duplicateCount = 0;
   let rejectedCount = 0;
   for (const raw of articles) {
-    const article = normalizeArticle(raw, fetchedAt);
+    const article = normalizeArticle(raw, syncFetchedAt);
     if (!article) {
       rejectedCount++;
       continue;
     }
 
-    const existed = await ExternalNewsCacheArticle.exists({
-      articleId: article.articleId,
-    });
-    if (!existed) {
-      await ExternalNewsCacheArticle.create({
-        ...article,
-        fetchedAt: new Date(fetchedAt),
-      });
-      insertedCount++;
-      continue;
-    }
-
+    const insertFields: Record<string, unknown> = { ...article };
+    delete insertFields.id;
+    delete insertFields.articleId;
+    delete insertFields.title;
+    delete insertFields.fetchedAt;
     const update: Record<string, unknown> = {
       title: article.title,
-      fetchedAt: new Date(fetchedAt),
+      fetchedAt: new Date(syncFetchedAt),
     };
     if (article.description) update.description = article.description;
     if (article.content) update.content = article.content;
@@ -278,11 +228,16 @@ async function storeArticles(articles: unknown[], fetchedAt: string) {
       update.sentimentStats = article.sentimentStats;
     }
     if (article.aiSummary) update.aiSummary = article.aiSummary;
-    await ExternalNewsCacheArticle.updateOne(
+    const result = await ExternalNewsCacheArticle.updateOne(
       { articleId: article.articleId },
-      { $set: update },
+      {
+        $set: update,
+        $setOnInsert: { id: article.id, ...insertFields },
+      },
+      { upsert: true, runValidators: true, setDefaultsOnInsert: true },
     );
-    duplicateCount++;
+    if (result.upsertedCount > 0) insertedCount++;
+    else duplicateCount++;
   }
 
   const maximum = getExternalNewsMaxStorage();
@@ -309,23 +264,21 @@ async function storeArticles(articles: unknown[], fetchedAt: string) {
 
 export async function syncExternalNews(
   mode: "refresh" | "next" = "refresh",
-  options: { bypassMinimumInterval?: boolean } = {},
 ) {
-  const lockToken = await acquireSyncLock();
+  const lockToken = await acquireExternalNewsSyncLock();
   if (!lockToken) {
-    throw new ApiError("External news synchronization is already running.", 409);
+    return { provider: "newsdata" as const, skipped: "already-running" as const };
   }
 
   try {
-    return await syncExternalNewsWithLock(mode, options);
+    return await syncExternalNewsWithLock(mode);
   } finally {
-    await releaseSyncLock(lockToken);
+    await releaseExternalNewsSyncLock(lockToken);
   }
 }
 
 async function syncExternalNewsWithLock(
   mode: "refresh" | "next",
-  options: { bypassMinimumInterval?: boolean },
 ) {
   const apiKey = process.env.NEWSDATA_API_KEY?.trim();
   if (!apiKey) {
@@ -339,15 +292,12 @@ async function syncExternalNewsWithLock(
   const day = timezoneDay(timezone);
   const quota = await resetQuotaIfNeeded(day);
   const lastAttempt = await getMeta("last_attempt_at");
-  const interval = Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10);
-  const minimumInterval =
-    (Number.isInteger(interval) && interval >= 0 ? interval : 300) * 1000;
+  const minimumInterval = getMinimumFetchIntervalMs();
   if (
-    !options.bypassMinimumInterval &&
     lastAttempt &&
     now.getTime() - new Date(lastAttempt).getTime() < minimumInterval
   ) {
-    throw new ApiError("Minimum synchronization interval has not elapsed.", 409);
+    return { provider: "newsdata" as const, skipped: "minimum-interval" as const };
   }
   if (quota.requests >= quota.limit) {
     await setMeta("last_sync_status", "quota-exhausted");
@@ -432,6 +382,13 @@ async function syncExternalNewsWithLock(
 }
 
 export async function fetchScheduledExternalNews() {
+  const lastAttempt = await getMeta("last_attempt_at");
+  if (
+    lastAttempt &&
+    Date.now() - new Date(lastAttempt).getTime() < getMinimumFetchIntervalMs()
+  ) {
+    return { provider: "newsdata" as const, skipped: "minimum-interval" as const };
+  }
   return syncExternalNews("refresh");
 }
 
