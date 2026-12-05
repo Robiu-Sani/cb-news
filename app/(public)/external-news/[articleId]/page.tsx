@@ -8,7 +8,7 @@ import { getExternalNewsArticle } from "@/repositories/external-news";
 
 async function findArticle(articleId: string) {
   try {
-    return getExternalNewsArticle(decodeURIComponent(articleId));
+    return await getExternalNewsArticle(decodeURIComponent(articleId));
   } catch (error) {
     if (error instanceof Error && error.name === "ApiError") return null;
     throw error;

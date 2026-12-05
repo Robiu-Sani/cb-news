@@ -21,8 +21,10 @@ export default async function ExternalNewsArchivePage() {
   } catch (error) {
     console.warn("[public] External news refresh failed; showing cached articles.", error);
   }
-  const initialPage = listExternalNewsPage({ limit: 30 });
-  const recommendedKeywords = listExternalNewsKeywords(24);
+  const [initialPage, recommendedKeywords] = await Promise.all([
+    listExternalNewsPage({ limit: 30 }),
+    listExternalNewsKeywords(24),
+  ]);
 
   return (
     <main className="mx-auto w-full max-w-[1180px] px-4 py-8 sm:px-6 lg:px-8">

@@ -3,12 +3,14 @@ import "server-only";
 import { randomUUID, createHash } from "node:crypto";
 
 import { ApiError } from "@/lib/api-error";
+import { connectToDatabase } from "@/lib/mongodb";
+import { ExternalNewsCacheArticle } from "@/models/external-news-cache-article";
+import { ExternalNewsCacheMetadata } from "@/models/external-news-cache-metadata";
 import {
-  getExternalNewsDatabase,
   getExternalNewsMaxStorage,
   getMeta,
   setMeta,
-} from "@/lib/external-news/sqlite";
+} from "@/lib/external-news/database";
 
 const EXTERNAL_NEWS_BATCH_SIZE = 10;
 let syncRunning = false;
@@ -59,28 +61,26 @@ function textValue(value: unknown, maximum = 2000): string | null {
   return clean ? clean.slice(0, maximum) : null;
 }
 
-function jsonValue(value: unknown): string {
+function stringArrayValue(value: unknown): string[] {
   if (Array.isArray(value)) {
-    return JSON.stringify(
-      value
-        .filter((item): item is string => typeof item === "string")
-        .map((item) => textValue(item, 200)!)
-        .filter(Boolean),
-    );
+    return value
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => textValue(item, 200))
+      .filter((item): item is string => item !== null);
   }
-  return "[]";
+  return [];
 }
 
-function objectJsonValue(value: unknown): string {
+function objectValue(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
-    ? JSON.stringify(value)
-    : "{}";
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
-function parseDateValue(value: unknown): string | null {
+function parseDateValue(value: unknown): Date | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function normalizeSlug(value: unknown): string | null {
@@ -126,11 +126,11 @@ function normalizeArticle(raw: unknown, fetchedAt: string) {
     link: originalUrl,
     description: textValue(article.description, 400),
     content: textValue(article.content, 10000),
-    keywords: jsonValue(article.keywords),
-    creator: jsonValue(article.creator),
+    keywords: stringArrayValue(article.keywords),
+    creator: stringArrayValue(article.creator),
     language: textValue(article.language, 12),
-    country: jsonValue(article.country),
-    category: jsonValue(article.category),
+    country: stringArrayValue(article.country),
+    category: stringArrayValue(article.category),
     datatype: textValue(article.datatype, 80),
     pubDate: parseDateValue(article.pubDate),
     pubDateTZ: textValue(article.pubDateTZ, 80),
@@ -146,44 +146,69 @@ function normalizeArticle(raw: unknown, fetchedAt: string) {
         ? article.source_priority
         : null,
     sentiment: textValue(article.sentiment, 80),
-    sentimentStats: objectJsonValue(article.sentiment_stats),
-    aiTag: jsonValue(article.ai_tag),
-    aiRegion: jsonValue(article.ai_region),
-    aiOrg: jsonValue(article.ai_org),
+    sentimentStats: objectValue(article.sentiment_stats),
+    aiTag: stringArrayValue(article.ai_tag),
+    aiRegion: stringArrayValue(article.ai_region),
+    aiOrg: stringArrayValue(article.ai_org),
     aiSummary: textValue(article.ai_summary, 400),
-    isDuplicate: article.duplicate === true || article.duplicate === 1 ? 1 : 0,
+    isDuplicate: article.duplicate === true || article.duplicate === 1,
   };
 }
 
-function acquireSyncLock(): string | null {
+async function acquireSyncLock(): Promise<string | null> {
   if (syncRunning) return null;
   syncRunning = true;
-  const db = getExternalNewsDatabase();
-  const token = randomUUID();
-  const acquire = db.transaction(() => {
-    const now = new Date();
-    const lockUntil = getMeta("sync_locked_until");
-    if (lockUntil && new Date(lockUntil).getTime() > now.getTime()) return false;
-    setMeta("sync_lock_token", token);
-    setMeta("sync_locked_until", new Date(now.getTime() + 300_000).toISOString());
-    return true;
-  });
-  if (!acquire.immediate()) {
+  try {
+    await connectToDatabase();
+    const token = randomUUID();
+    try {
+      const now = new Date();
+      await ExternalNewsCacheMetadata.findOneAndUpdate(
+        {
+          key: "sync_lock",
+          $or: [
+            { lockedUntil: { $exists: false } },
+            { lockedUntil: { $lte: now } },
+          ],
+        },
+        {
+          $set: {
+            lockToken: token,
+            lockedUntil: new Date(now.getTime() + 300_000),
+          },
+          $setOnInsert: { value: "" },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      return token;
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === 11000
+      ) {
+        syncRunning = false;
+        return null;
+      }
+      throw error;
+    }
+  } catch (error) {
     syncRunning = false;
-    return null;
+    throw error;
   }
-  return token;
 }
 
-function releaseSyncLock(token: string): void {
-  const db = getExternalNewsDatabase();
-  const release = db.transaction(() => {
-    if (getMeta("sync_lock_token") !== token) return;
-    setMeta("sync_locked_until", new Date(0).toISOString());
-    db.prepare("DELETE FROM external_news_meta WHERE key = 'sync_lock_token'").run();
-  });
-  release.immediate();
-  syncRunning = false;
+async function releaseSyncLock(token: string): Promise<void> {
+  try {
+    await connectToDatabase();
+    await ExternalNewsCacheMetadata.deleteOne({
+      key: "sync_lock",
+      lockToken: token,
+    });
+  } finally {
+    syncRunning = false;
+  }
 }
 
 function effectiveDailyLimit(): number {
@@ -194,89 +219,89 @@ function effectiveDailyLimit(): number {
   return dailyLimit;
 }
 
-function resetQuotaIfNeeded(day: string): { requests: number; limit: number } {
-  const quotaDay = getMeta("quota_day");
+async function resetQuotaIfNeeded(
+  day: string,
+): Promise<{ requests: number; limit: number }> {
+  const quotaDay = await getMeta("quota_day");
   if (quotaDay !== day) {
-    setMeta("quota_day", day);
-    setMeta("requests_day_count", "0");
+    await setMeta("quota_day", day);
+    await setMeta("requests_day_count", "0");
   }
-  const requests = Number(getMeta("requests_day_count") ?? 0);
+  const requests = Number((await getMeta("requests_day_count")) ?? 0);
   const limit = effectiveDailyLimit();
-  setMeta("effective_daily_limit", String(limit));
+  await setMeta("effective_daily_limit", String(limit));
   return { requests, limit };
 }
 
-function storeArticles(articles: unknown[], fetchedAt: string) {
-  const db = getExternalNewsDatabase();
-  const insert = db.prepare(`
-    INSERT INTO external_articles (
-      id, articleId, title, slug, link, description, content, keywords, creator,
-      language, country, category, datatype, pubDate, pubDateTZ, fetchedAt,
-      imageUrl, videoUrl, sourceId, sourceName, sourceUrl, sourceIcon,
-      sourcePriority, sentiment, sentimentStats, aiTag, aiRegion, aiOrg,
-      aiSummary, isDuplicate, createdAt, updatedAt
-    ) VALUES (
-      @id, @articleId, @title, @slug, @link, @description, @content, @keywords, @creator,
-      @language, @country, @category, @datatype, @pubDate, @pubDateTZ, @fetchedAt,
-      @imageUrl, @videoUrl, @sourceId, @sourceName, @sourceUrl, @sourceIcon,
-      @sourcePriority, @sentiment, @sentimentStats, @aiTag, @aiRegion, @aiOrg,
-      @aiSummary, @isDuplicate, @createdAt, @updatedAt
-    )
-    ON CONFLICT(articleId) DO UPDATE SET
-      title = CASE WHEN excluded.title IS NULL THEN external_articles.title ELSE excluded.title END,
-      description = CASE WHEN excluded.description IS NULL THEN external_articles.description ELSE excluded.description END,
-      content = CASE WHEN excluded.content IS NULL THEN external_articles.content ELSE excluded.content END,
-      keywords = CASE WHEN excluded.keywords = '[]' THEN external_articles.keywords ELSE excluded.keywords END,
-      creator = CASE WHEN excluded.creator = '[]' THEN external_articles.creator ELSE excluded.creator END,
-      language = COALESCE(excluded.language, external_articles.language),
-      country = CASE WHEN excluded.country = '[]' THEN external_articles.country ELSE excluded.country END,
-      category = CASE WHEN excluded.category = '[]' THEN external_articles.category ELSE excluded.category END,
-      pubDate = COALESCE(excluded.pubDate, external_articles.pubDate),
-      imageUrl = COALESCE(excluded.imageUrl, external_articles.imageUrl),
-      videoUrl = COALESCE(excluded.videoUrl, external_articles.videoUrl),
-      sourceName = COALESCE(excluded.sourceName, external_articles.sourceName),
-      sourceIcon = COALESCE(excluded.sourceIcon, external_articles.sourceIcon),
-      sentimentStats = CASE WHEN excluded.sentimentStats = '{}' THEN external_articles.sentimentStats ELSE excluded.sentimentStats END,
-      aiSummary = COALESCE(excluded.aiSummary, external_articles.aiSummary),
-      fetchedAt = excluded.fetchedAt,
-      updatedAt = excluded.updatedAt
-  `);
+async function storeArticles(articles: unknown[], fetchedAt: string) {
+  await connectToDatabase();
 
   let insertedCount = 0;
   let duplicateCount = 0;
   let rejectedCount = 0;
-  const transaction = db.transaction((items: unknown[]) => {
-    for (const raw of items) {
-      const article = normalizeArticle(raw, fetchedAt);
-      if (!article) {
-        rejectedCount++;
-        continue;
-      }
-      const existed = db.prepare("SELECT 1 FROM external_articles WHERE articleId = ?")
-        .get(article.articleId);
-      const result = insert.run({
-        ...article,
-        createdAt: fetchedAt,
-        updatedAt: fetchedAt,
-      });
-      if (existed) duplicateCount++;
-      else if (result.changes > 0) insertedCount++;
+  for (const raw of articles) {
+    const article = normalizeArticle(raw, fetchedAt);
+    if (!article) {
+      rejectedCount++;
+      continue;
     }
-  });
-  transaction(articles);
+
+    const existed = await ExternalNewsCacheArticle.exists({
+      articleId: article.articleId,
+    });
+    if (!existed) {
+      await ExternalNewsCacheArticle.create({
+        ...article,
+        fetchedAt: new Date(fetchedAt),
+      });
+      insertedCount++;
+      continue;
+    }
+
+    const update: Record<string, unknown> = {
+      title: article.title,
+      fetchedAt: new Date(fetchedAt),
+    };
+    if (article.description) update.description = article.description;
+    if (article.content) update.content = article.content;
+    if (article.keywords.length) update.keywords = article.keywords;
+    if (article.creator.length) update.creator = article.creator;
+    if (article.language) update.language = article.language;
+    if (article.country.length) update.country = article.country;
+    if (article.category.length) update.category = article.category;
+    if (article.pubDate) update.pubDate = article.pubDate;
+    if (article.imageUrl) update.imageUrl = article.imageUrl;
+    if (article.videoUrl) update.videoUrl = article.videoUrl;
+    if (article.sourceName) update.sourceName = article.sourceName;
+    if (article.sourceIcon) update.sourceIcon = article.sourceIcon;
+    if (Object.keys(article.sentimentStats).length) {
+      update.sentimentStats = article.sentimentStats;
+    }
+    if (article.aiSummary) update.aiSummary = article.aiSummary;
+    await ExternalNewsCacheArticle.updateOne(
+      { articleId: article.articleId },
+      { $set: update },
+    );
+    duplicateCount++;
+  }
 
   const maximum = getExternalNewsMaxStorage();
-  const retained = db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number };
-  if (retained.total > maximum) {
-    const excess = retained.total - maximum;
-    db.prepare(`
-      DELETE FROM external_articles
-      WHERE id IN (
-        SELECT id FROM external_articles
-        ORDER BY COALESCE(pubDate, fetchedAt) ASC, fetchedAt ASC
-        LIMIT ?
-      )
-    `).run(excess);
+  const retained = await ExternalNewsCacheArticle.countDocuments();
+  if (retained > maximum) {
+    const excess = retained - maximum;
+    const oldest = await ExternalNewsCacheArticle.aggregate([
+      {
+        $addFields: {
+          cacheSortDate: { $ifNull: ["$pubDate", "$fetchedAt"] },
+        },
+      },
+      { $sort: { cacheSortDate: 1, fetchedAt: 1 } },
+      { $limit: excess },
+      { $project: { _id: 1 } },
+    ]);
+    await ExternalNewsCacheArticle.deleteMany({
+      _id: { $in: oldest.map((article) => article._id) },
+    });
   }
 
   return { insertedCount, duplicateCount, rejectedCount };
@@ -286,24 +311,34 @@ export async function syncExternalNews(
   mode: "refresh" | "next" = "refresh",
   options: { bypassMinimumInterval?: boolean } = {},
 ) {
-  const lockToken = acquireSyncLock();
+  const lockToken = await acquireSyncLock();
   if (!lockToken) {
     throw new ApiError("External news synchronization is already running.", 409);
   }
 
+  try {
+    return await syncExternalNewsWithLock(mode, options);
+  } finally {
+    await releaseSyncLock(lockToken);
+  }
+}
+
+async function syncExternalNewsWithLock(
+  mode: "refresh" | "next",
+  options: { bypassMinimumInterval?: boolean },
+) {
   const apiKey = process.env.NEWSDATA_API_KEY?.trim();
   if (!apiKey) {
-    releaseSyncLock(lockToken);
-    setMeta("last_sync_status", "error");
-    setMeta("last_api_error", "NEWSDATA_API_KEY is not configured.");
+    await setMeta("last_sync_status", "error");
+    await setMeta("last_api_error", "NEWSDATA_API_KEY is not configured.");
     throw new ApiError("NEWSDATA_API_KEY is not configured.", 503);
   }
 
   const now = new Date();
   const timezone = process.env.EXTERNAL_NEWS_TIMEZONE?.trim() || "Asia/Dhaka";
   const day = timezoneDay(timezone);
-  const quota = resetQuotaIfNeeded(day);
-  const lastAttempt = getMeta("last_attempt_at");
+  const quota = await resetQuotaIfNeeded(day);
+  const lastAttempt = await getMeta("last_attempt_at");
   const interval = Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10);
   const minimumInterval =
     (Number.isInteger(interval) && interval >= 0 ? interval : 300) * 1000;
@@ -312,23 +347,20 @@ export async function syncExternalNews(
     lastAttempt &&
     now.getTime() - new Date(lastAttempt).getTime() < minimumInterval
   ) {
-    releaseSyncLock(lockToken);
     throw new ApiError("Minimum synchronization interval has not elapsed.", 409);
   }
   if (quota.requests >= quota.limit) {
-    releaseSyncLock(lockToken);
-    setMeta("last_sync_status", "quota-exhausted");
-    setMeta("last_api_error", "Daily API quota exhausted.");
+    await setMeta("last_sync_status", "quota-exhausted");
+    await setMeta("last_api_error", "Daily API quota exhausted.");
     throw new ApiError("Daily API quota exhausted.", 429);
   }
 
-  const nextAllowed = getMeta("next_allowed_at");
+  const nextAllowed = await getMeta("next_allowed_at");
   if (nextAllowed && new Date(nextAllowed).getTime() > now.getTime()) {
-    releaseSyncLock(lockToken);
     throw new ApiError("Temporary provider backoff is active.", 429);
   }
 
-  const savedNextPage = getMeta("provider_next_page");
+  const savedNextPage = await getMeta("provider_next_page");
   const url = new URL("https://newsdata.io/api/1/latest");
   url.searchParams.set("apikey", apiKey);
   url.searchParams.set("language", "bn");
@@ -336,8 +368,8 @@ export async function syncExternalNews(
   url.searchParams.set("size", String(EXTERNAL_NEWS_BATCH_SIZE));
   if (mode === "next" && savedNextPage) url.searchParams.set("page", savedNextPage);
 
-  setMeta("last_attempt_at", now.toISOString());
-  setMeta("requests_day_count", String(quota.requests + 1));
+  await setMeta("last_attempt_at", now.toISOString());
+  await setMeta("requests_day_count", String(quota.requests + 1));
 
   try {
     const response = await fetch(url, {
@@ -361,17 +393,17 @@ export async function syncExternalNews(
     }
 
     const fetchedAt = new Date().toISOString();
-    const stored = storeArticles(result.results, fetchedAt);
+    const stored = await storeArticles(result.results, fetchedAt);
     const nextPage =
       typeof result.nextPage === "string" && result.nextPage.trim()
         ? result.nextPage.trim()
         : null;
-    setMeta("provider_next_page", nextPage ?? "");
-    setMeta("last_successful_sync", fetchedAt);
-    setMeta("last_sync_status", "success");
-    setMeta("last_api_error", "");
-    setMeta("next_allowed_at", "");
-    setMeta("consecutive_failures", "0");
+    await setMeta("provider_next_page", nextPage ?? "");
+    await setMeta("last_successful_sync", fetchedAt);
+    await setMeta("last_sync_status", "success");
+    await setMeta("last_api_error", "");
+    await setMeta("next_allowed_at", "");
+    await setMeta("consecutive_failures", "0");
 
     return {
       provider: "newsdata",
@@ -385,19 +417,17 @@ export async function syncExternalNews(
     const safeMessage = apiKey
       ? rawMessage.replaceAll(apiKey, "[redacted]").slice(0, 1000)
       : rawMessage.slice(0, 1000);
-    const failures = Number(getMeta("consecutive_failures") ?? 0) + 1;
+    const failures = Number((await getMeta("consecutive_failures")) ?? 0) + 1;
     const backoffSeconds = Math.min(3600, 300 * 2 ** Math.min(failures - 1, 4));
-    setMeta("consecutive_failures", String(failures));
-    setMeta(
+    await setMeta("consecutive_failures", String(failures));
+    await setMeta(
       "next_allowed_at",
       new Date(Date.now() + backoffSeconds * 1000).toISOString(),
     );
-    setMeta("last_sync_status", "error");
-    setMeta("last_api_error", safeMessage);
+    await setMeta("last_sync_status", "error");
+    await setMeta("last_api_error", safeMessage);
     console.error("[external-news] Synchronization failed", safeMessage);
     throw new ApiError(safeMessage, 502);
-  } finally {
-    releaseSyncLock(lockToken);
   }
 }
 
@@ -406,14 +436,20 @@ export async function fetchScheduledExternalNews() {
 }
 
 export async function getExternalNewsProviderStatuses() {
-  const db = getExternalNewsDatabase();
-  const count = (db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number }).total;
+  await connectToDatabase();
+  const count = await ExternalNewsCacheArticle.countDocuments();
   const quotaDay = timezoneDay(process.env.EXTERNAL_NEWS_TIMEZONE?.trim() || "Asia/Dhaka");
-  const storedDay = getMeta("quota_day");
+  const storedDay = await getMeta("quota_day");
   const requestsToday =
-    storedDay === quotaDay ? Number(getMeta("requests_day_count") ?? 0) : 0;
+    storedDay === quotaDay ? Number((await getMeta("requests_day_count")) ?? 0) : 0;
   const limit = effectiveDailyLimit();
   const configured = Boolean(process.env.NEWSDATA_API_KEY?.trim());
+  const [nextPage, lastFetchedAt, lastAttemptAt, lastError] = await Promise.all([
+    getMeta("provider_next_page"),
+    getMeta("last_successful_sync"),
+    getMeta("last_attempt_at"),
+    getMeta("last_api_error"),
+  ]);
   return [
     {
       key: "newsdata" as const,
@@ -425,22 +461,23 @@ export async function getExternalNewsProviderStatuses() {
       creditsUsedToday: requestsToday,
       remainingCredits: Math.max(0, limit - requestsToday),
       cacheTtlDays: 5,
-      hasMore: Boolean(getMeta("provider_next_page")),
-      lastFetchedAt: getMeta("last_successful_sync")
-        ? new Date(getMeta("last_successful_sync")!)
+      hasMore: Boolean(nextPage),
+      lastFetchedAt: lastFetchedAt
+        ? new Date(lastFetchedAt)
         : undefined,
-      lastAttemptAt: getMeta("last_attempt_at")
-        ? new Date(getMeta("last_attempt_at")!)
+      lastAttemptAt: lastAttemptAt
+        ? new Date(lastAttemptAt)
         : undefined,
-      lastError: getMeta("last_api_error") || undefined,
+      lastError: lastError || undefined,
       cachedArticleCount: count,
     },
   ];
 }
 
-export function deleteExternalNewsArticle(articleId: string): void {
-  const result = getExternalNewsDatabase()
-    .prepare("DELETE FROM external_articles WHERE articleId = ?")
-    .run(articleId);
-  if (result.changes !== 1) throw new ApiError("External article not found.", 404);
+export async function deleteExternalNewsArticle(articleId: string): Promise<void> {
+  await connectToDatabase();
+  const result = await ExternalNewsCacheArticle.deleteOne({ articleId });
+  if (result.deletedCount !== 1) {
+    throw new ApiError("External article not found.", 404);
+  }
 }

@@ -8,6 +8,8 @@ import { Category } from "@/models/category";
 import { News } from "@/models/news";
 import { NewsCache } from "@/models/news-cache";
 import { ExternalNewsArticle } from "@/models/external-news-article";
+import { ExternalNewsCacheArticle } from "@/models/external-news-cache-article";
+import { ExternalNewsCacheMetadata } from "@/models/external-news-cache-metadata";
 import { ExternalNewsProvider } from "@/models/external-news-provider";
 import { createNewsSchema } from "@/validators/news";
 
@@ -25,6 +27,8 @@ const registeredModels = [
   models.ContactMessage,
   models.FooterSettings,
   models.ExternalNewsArticle,
+  models.ExternalNewsCacheArticle,
+  models.ExternalNewsCacheMetadata,
   models.ExternalNewsProvider,
   models.MarketData,
   models.MarketOverview,
@@ -50,7 +54,7 @@ const registeredModels = [
 ];
 
 test("all requested models use Mongoose timestamps", () => {
-  assert.equal(registeredModels.length, 35);
+  assert.equal(registeredModels.length, 37);
   for (const registeredModel of registeredModels) {
     assert.equal(
       Boolean(registeredModel.schema.options.timestamps),
@@ -58,6 +62,41 @@ test("all requested models use Mongoose timestamps", () => {
       `${registeredModel.modelName} must enable timestamps`,
     );
   }
+});
+
+test("external-news MongoDB cache preserves unique keys and query indexes", () => {
+  const articleIndexes = ExternalNewsCacheArticle.schema.indexes();
+  const metadataIndexes = ExternalNewsCacheMetadata.schema.indexes();
+
+  assert.ok(
+    articleIndexes.some(
+      ([keys, options]) => keys.articleId === 1 && options.unique === true,
+    ),
+  );
+  assert.ok(
+    articleIndexes.some(
+      ([keys, options]) => keys.id === 1 && options.unique === true,
+    ),
+  );
+  for (const field of [
+    "pubDate",
+    "fetchedAt",
+    "sourceId",
+    "sourceName",
+    "language",
+    "category",
+    "country",
+  ]) {
+    assert.ok(
+      articleIndexes.some(([keys]) => keys[field] !== undefined),
+      `Missing cache query index for ${field}`,
+    );
+  }
+  assert.ok(
+    metadataIndexes.some(
+      ([keys, options]) => keys.key === 1 && options.unique === true,
+    ),
+  );
 });
 
 test("account authentication hides its password hash and expires database sessions", () => {

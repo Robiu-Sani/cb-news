@@ -32,8 +32,7 @@ authentication, and media integrations validate their configuration when used.
 | `NEWSDATA_API_KEY` | Server-only NewsData.io API access; never expose it to browser code. |
 | `NEWSDATA_DAILY_LIMIT` | Optional NewsData.io daily request ceiling (default 200; never exceeds 200). |
 | `NEWSDATA_MIN_FETCH_INTERVAL` | Minimum seconds between manual/cron sync attempts (default 300); homepage visits refresh immediately, subject to quota and sync locking. |
-| `EXTERNAL_NEWS_MAX_STORAGE` | Maximum unique SQLite articles (default 2000). |
-| `EXTERNAL_NEWS_DATABASE_URL` | SQLite file URL (default `file:./data/external-news.db`). |
+| `EXTERNAL_NEWS_MAX_STORAGE` | Maximum unique external-news cache records in MongoDB (default 2000). |
 | `EXTERNAL_NEWS_TIMEZONE` | Quota reset timezone (default `Asia/Dhaka`). |
 | `YOUTUBE_API_KEY`, `YOUTUBE_CHANNEL_ID` | Optional YouTube Data API integration. |
 | `GOLD_PRICE_API_KEY`, `STOCK_MARKET_API_KEY`, `MARKET_API_KEY`, `MARKET_API_BASE_URL` | Legacy placeholders; not used by the current manual gold/FX/DSE/CSE modules. No public-feed provider is enabled without suitable redistribution rights. |
@@ -68,7 +67,9 @@ configured, so password reset and email verification are not available.
 The server-only Mongoose models include the newsroom, user/account session, category,
 advertising, settings, contact, video, provider cache, market, submission,
 subscriber, bookmark, notification, navigation, activity, and push-subscription
-collections. News and nested categories have stable references and indexes.
+collections. External-news cache articles and synchronization metadata are stored
+in MongoDB alongside the rest of the application data. News and nested
+categories have stable references and indexes.
 Provider-imported news is tagged separately and deduplicated by provider name
 and external article ID. External provider articles are stored separately and
 deduplicated by provider article ID and a normalized original-URL hash. Only
@@ -79,23 +80,39 @@ removed by external cache expiration.
 
 The external news engine runs inside this Next.js application. NewsData.io
 requests use `NEWSDATA_API_KEY`, Bengali (`bn`), and Bangladesh (`bd`). External
-articles are stored exclusively in SQLite, with a default persistent file at
-`data/external-news.db`; MongoDB remains responsible for the first-party
-newsroom and admin data.
+articles, quotas, provider cursors, synchronization metadata, locks, and backoff
+state are stored in MongoDB through Mongoose. MongoDB is the only database used
+by the application at runtime.
 
-The SQLite cache holds at most 2,000 unique articles by default, deduplicates
+The MongoDB cache holds at most 2,000 unique articles by default, deduplicates
 by `article_id`, and deletes the oldest excess records after each successful
-insert. It is initialized centrally and creates its directory automatically.
-The 200-request default is converted to an effective 190-request limit to keep
-a safety margin. The counter, provider next-page token, synchronization metadata,
-lock, and backoff state are stored persistently in SQLite and reset in the
-configured timezone (default `Asia/Dhaka`). Concurrent synchronization is
-blocked by a process lock plus persisted lock expiry.
+insert. The 200-request default is converted to an effective 190-request limit
+to keep a safety margin. Quota counters reset in the configured timezone
+(default `Asia/Dhaka`). Synchronization uses a process lock and an atomic,
+expiring MongoDB lock so concurrent Vercel function instances cannot start the
+same provider sync at once.
 
-Public endpoints and pages read SQLite only and never call NewsData.io. Provider
+Public endpoints and pages read MongoDB only and never call NewsData.io. Provider
 calls occur only through the protected admin sync action or cron route. Infinite
 scroll and combined search/category/source/date filters are served through
 `/api/public/external-news`.
+
+### Migrating the old local SQLite cache
+
+The application no longer reads or writes SQLite. To preserve the existing local
+cache, stop local app processes and back up `data/external-news.db` before
+migrating. Set `MONGODB_URI` in the ignored root `.env` file and run:
+
+```bash
+npm run db:migrate:external-news
+```
+
+The migration reads `EXTERNAL_NEWS_DATABASE_URL` if set, otherwise it reads
+`file:./data/external-news.db`. It imports articles and non-lock metadata with
+insert-only upserts, so existing MongoDB records are not overwritten and reruns
+are safe. Temporary synchronization lock state is deliberately not imported.
+The script reports source/imported/target counts and leaves the SQLite file
+untouched so you can verify MongoDB before archiving or deleting the old file.
 
 ## First-party advertisements
 
@@ -119,19 +136,13 @@ Run `npm run test:advertising` for targeting, slot, token, deduplication,
 content insertion, and CTR behavior tests.
 
 The protected admin page is `/admin/external-news` and requires the existing
-`api.manage` permission. It shows SQLite storage usage, quota usage, sync state,
+`api.manage` permission. It shows MongoDB storage usage, quota usage, sync state,
 and cached articles, and supports manual sync and deletion. Homepage requests
-refresh the latest NewsData.io batch of 10 articles before reading the SQLite
+refresh the latest NewsData.io batch of 10 articles before reading the MongoDB
 cache; the daily limit remains capped at 200 provider requests. The Next.js Route
 Handler at `/api/cron/external-news` accepts `GET` or `POST` with
 `Authorization: Bearer <CRON_SECRET>`. Schedule it according to
 `NEWSDATA_MIN_FETCH_INTERVAL`; it will not send provider requests sooner.
-
-SQLite requires persistent storage. On Vercel, use a supported external
-persistent SQLite/volume integration or host the Next.js process on a server
-with a persistent mounted volume. A serverless filesystem should not be treated
-as durable. Back up the SQLite database file and the `-wal`/`-shm` files only
-after stopping writes or use a filesystem snapshot while SQLite is quiescent.
 
 ## CMS, SEO, and PWA
 
@@ -322,6 +333,12 @@ To learn more about Next.js, take a look at the following resources:
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
 ## Deploy on Vercel
+
+Set `MONGODB_URI` in the Vercel project's server-side environment variables for
+each deployment environment. It must point to the MongoDB database containing
+the application data and the migrated external-news cache. No SQLite or Turso
+variables are required at runtime. If using MongoDB Atlas, configure network
+access for the Vercel deployment. Redeploy after changing environment variables.
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 

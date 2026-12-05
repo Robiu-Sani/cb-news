@@ -15,7 +15,7 @@ export async function GET() {
     await requirePermission("api.manage");
     const providers = await getExternalNewsProviderStatuses();
     return Response.json(
-      { providers, stats: getExternalNewsStats() },
+      { providers, stats: await getExternalNewsStats() },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -44,7 +44,7 @@ export async function DELETE(request: Request) {
     await requirePermission("api.manage");
     const articleId = new URL(request.url).searchParams.get("articleId");
     if (!articleId) return Response.json({ error: "articleId is required." }, { status: 400 });
-    deleteExternalNewsArticle(articleId);
+    await deleteExternalNewsArticle(articleId);
     return Response.json({ success: true });
   } catch (error) {
     return apiErrorResponse(error);

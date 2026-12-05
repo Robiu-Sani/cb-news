@@ -6,7 +6,7 @@ import { getExternalNewsStats } from "@/repositories/external-news";
 export async function GET() {
   await connection();
   try {
-    return Response.json(getExternalNewsStats(), {
+    return Response.json(await getExternalNewsStats(), {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

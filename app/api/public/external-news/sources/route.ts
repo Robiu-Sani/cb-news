@@ -7,7 +7,7 @@ export async function GET() {
   await connection();
   try {
     return Response.json(
-      { sources: listExternalNewsSources() },
+      { sources: await listExternalNewsSources() },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

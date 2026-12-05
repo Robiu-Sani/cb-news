@@ -13,6 +13,8 @@ export { Category } from "@/models/category";
 export { ContactMessage } from "@/models/contact-message";
 export { FooterSettings } from "@/models/footer-settings";
 export { ExternalNewsArticle } from "@/models/external-news-article";
+export { ExternalNewsCacheArticle } from "@/models/external-news-cache-article";
+export { ExternalNewsCacheMetadata } from "@/models/external-news-cache-metadata";
 export { ExternalNewsProvider } from "@/models/external-news-provider";
 export { MarketData } from "@/models/market-data";
 export { MarketOverview } from "@/models/market-overview";

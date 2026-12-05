@@ -3,12 +3,10 @@ import "server-only";
 import { z } from "zod";
 
 import { ApiError } from "@/lib/api-error";
-import {
-  getExternalNewsDatabase,
-  getMeta,
-  type ExternalArticleRow,
-  getExternalNewsMaxStorage,
-} from "@/lib/external-news/sqlite";
+import { getMeta, getExternalNewsMaxStorage } from "@/lib/external-news/database";
+import { connectToDatabase } from "@/lib/mongodb";
+import { ExternalNewsCacheArticle } from "@/models/external-news-cache-article";
+import type { ExternalNewsCacheArticleFields } from "@/models/external-news-cache-article";
 
 export interface ExternalNewsListItem {
   id: string;
@@ -50,40 +48,46 @@ export interface ExternalNewsKeyword {
   articleCount: number;
 }
 
-function jsonArray(value: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-  } catch {
-    return [];
-  }
+function dateToIsoString(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
 }
 
-function jsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-export function toExternalNewsItem(row: ExternalArticleRow): ExternalNewsListItem {
+export function toExternalNewsItem(
+  row: ExternalNewsCacheArticleFields,
+): ExternalNewsListItem {
   return {
-    ...row,
-    keywords: jsonArray(row.keywords),
-    creator: jsonArray(row.creator),
-    country: jsonArray(row.country),
-    category: jsonArray(row.category),
-    sentimentStats: jsonObject(row.sentimentStats),
-    aiTag: jsonArray(row.aiTag),
-    aiRegion: jsonArray(row.aiRegion),
-    aiOrg: jsonArray(row.aiOrg),
-    isDuplicate: row.isDuplicate === 1,
+    id: row.id,
+    articleId: row.articleId,
+    title: row.title,
+    slug: row.slug,
+    link: row.link,
+    description: row.description,
+    content: row.content,
+    keywords: row.keywords,
+    creator: row.creator,
+    language: row.language,
+    country: row.country,
+    category: row.category,
+    datatype: row.datatype,
+    pubDate: dateToIsoString(row.pubDate),
+    pubDateTZ: row.pubDateTZ,
+    fetchedAt: row.fetchedAt.toISOString(),
+    imageUrl: row.imageUrl,
+    videoUrl: row.videoUrl,
+    sourceId: row.sourceId,
+    sourceName: row.sourceName,
+    sourceUrl: row.sourceUrl,
+    sourceIcon: row.sourceIcon,
+    sourcePriority: row.sourcePriority,
+    sentiment: row.sentiment,
+    sentimentStats: row.sentimentStats,
+    aiTag: row.aiTag,
+    aiRegion: row.aiRegion,
+    aiOrg: row.aiOrg,
+    aiSummary: row.aiSummary,
+    isDuplicate: row.isDuplicate,
+    createdAt: row.createdAt?.toISOString() ?? "",
+    updatedAt: row.updatedAt?.toISOString() ?? "",
   };
 }
 
@@ -159,129 +163,204 @@ function dateRange(input: z.infer<typeof listSchema>): [string | null, string | 
   return [timezoneDayStart(rangeStart, timezone).toISOString(), to];
 }
 
-export function listExternalNewsPage(input: unknown = {}) {
+export async function listExternalNewsPage(input: unknown = {}) {
   const supplied = listSchema.parse(input);
-  const db = getExternalNewsDatabase();
-  const conditions: string[] = [];
-  const parameters: unknown[] = [];
+  await connectToDatabase();
+  const filter: {
+    $or?: Array<{
+      title?: RegExp;
+      description?: RegExp;
+      sourceName?: RegExp;
+      keywords?: RegExp;
+    }>;
+    category?: RegExp;
+    sourceName?: RegExp;
+    country?: RegExp;
+    language?: RegExp;
+    keywords?: RegExp;
+    articleId?: { $in: string[] };
+    pubDate?: { $gte?: Date; $lte?: Date; $ne?: null };
+  } = {};
 
   if (supplied.search) {
-    const term = `%${supplied.search.replace(/[%_]/g, "\\$&")}%`;
-    conditions.push(
-      `(lower(title) LIKE lower(?) ESCAPE '\\' OR lower(description) LIKE lower(?) ESCAPE '\\' OR lower(sourceName) LIKE lower(?) ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(keywords) WHERE lower(json_each.value) LIKE lower(?)))`,
-    );
-    parameters.push(term, term, term, term);
+    const term = new RegExp(supplied.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [
+      { title: term },
+      { description: term },
+      { sourceName: term },
+      { keywords: term },
+    ];
   }
   if (supplied.category) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM json_each(category) WHERE lower(json_each.value) = lower(?))`,
+    filter.category = new RegExp(
+      `^${supplied.category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
     );
-    parameters.push(supplied.category);
   }
   if (supplied.source) {
-    conditions.push(`lower(sourceName) = lower(?)`);
-    parameters.push(supplied.source);
+    filter.sourceName = new RegExp(
+      `^${supplied.source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
+    );
   }
   if (supplied.country) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM json_each(country) WHERE lower(json_each.value) = lower(?))`,
+    filter.country = new RegExp(
+      `^${supplied.country.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
     );
-    parameters.push(supplied.country);
   }
   if (supplied.language) {
-    conditions.push(`lower(language) = lower(?)`);
-    parameters.push(supplied.language);
+    filter.language = new RegExp(
+      `^${supplied.language.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
+    );
   }
   if (supplied.keyword) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM json_each(keywords) WHERE lower(json_each.value) = lower(?))`,
+    filter.keywords = new RegExp(
+      `^${supplied.keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
     );
-    parameters.push(supplied.keyword);
   }
   const [from, to] = dateRange(supplied);
-  if (from) {
-    conditions.push(`pubDate IS NOT NULL AND pubDate >= ?`);
-    parameters.push(from);
+  const fromDate = from ? new Date(from) : undefined;
+  const toDate = to ? new Date(to) : undefined;
+  if (
+    (fromDate && Number.isNaN(fromDate.getTime())) ||
+    (toDate && Number.isNaN(toDate.getTime()))
+  ) {
+    filter.articleId = { $in: [] };
   }
-  if (to) {
-    conditions.push(`pubDate IS NOT NULL AND pubDate <= ?`);
-    parameters.push(to);
+  if (fromDate && !Number.isNaN(fromDate.getTime())) {
+    filter.pubDate = { $gte: fromDate, $ne: null };
+  }
+  if (toDate && !Number.isNaN(toDate.getTime())) {
+    filter.pubDate = {
+      ...filter.pubDate,
+      $lte: toDate,
+      $ne: null,
+    };
   }
 
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const offset = (supplied.page - 1) * supplied.limit;
-  const countRow = db.prepare(`SELECT COUNT(*) AS total FROM external_articles ${where}`)
-    .get(...parameters) as { total: number };
-  const rows = db.prepare(
-    `SELECT * FROM external_articles ${where}
-     ORDER BY COALESCE(pubDate, fetchedAt) DESC, fetchedAt DESC
-     LIMIT ? OFFSET ?`,
-  ).all(...parameters, supplied.limit, offset) as ExternalArticleRow[];
+  const [total, rows] = await Promise.all([
+    ExternalNewsCacheArticle.countDocuments(filter),
+    ExternalNewsCacheArticle.aggregate<ExternalNewsCacheArticleFields>([
+      { $match: filter },
+      {
+        $addFields: {
+          cacheSortDate: { $ifNull: ["$pubDate", "$fetchedAt"] },
+        },
+      },
+      { $sort: { cacheSortDate: -1, fetchedAt: -1 } },
+      { $skip: offset },
+      { $limit: supplied.limit },
+      { $project: { _id: 0, cacheSortDate: 0, __v: 0 } },
+    ]),
+  ]);
 
   return {
     items: rows.map(toExternalNewsItem),
     page: supplied.page,
     limit: supplied.limit,
-    total: countRow.total,
-    totalPages: Math.ceil(countRow.total / supplied.limit),
-    hasMore: offset + rows.length < countRow.total,
+    total,
+    totalPages: Math.ceil(total / supplied.limit),
+    hasMore: offset + rows.length < total,
   };
 }
 
-export function getExternalNewsArticle(articleId: string) {
-  const row = getExternalNewsDatabase()
-    .prepare("SELECT * FROM external_articles WHERE articleId = ?")
-    .get(articleId) as ExternalArticleRow | undefined;
+export async function getExternalNewsArticle(articleId: string) {
+  await connectToDatabase();
+  const row = await ExternalNewsCacheArticle.findOne({ articleId }).lean();
   if (!row) throw new ApiError("External article not found.", 404);
   return toExternalNewsItem(row);
 }
 
-export function listExternalNewsCategories(): string[] {
-  const rows = getExternalNewsDatabase()
-    .prepare(
-      `SELECT DISTINCT lower(trim(json_each.value)) AS value
-       FROM external_articles, json_each(external_articles.category)
-       WHERE trim(json_each.value) != ''
-       ORDER BY value`,
-    )
-    .all() as Array<{ value: string }>;
+export async function listExternalNewsCategories(): Promise<string[]> {
+  await connectToDatabase();
+  const rows = await ExternalNewsCacheArticle.aggregate<{ value: string }>([
+    { $unwind: "$category" },
+    {
+      $set: {
+        value: { $toLower: { $trim: { input: "$category" } } },
+      },
+    },
+    { $match: { value: { $ne: "" } } },
+    { $group: { _id: "$value" } },
+    { $sort: { _id: 1 } },
+    { $project: { _id: 0, value: "$_id" } },
+  ]);
   return rows.map((row) => row.value);
 }
 
-export function listExternalNewsSources(): string[] {
-  const rows = getExternalNewsDatabase()
-    .prepare(
-      `SELECT DISTINCT trim(sourceName) AS value
-       FROM external_articles
-       WHERE trim(COALESCE(sourceName, '')) != ''
-       ORDER BY value COLLATE NOCASE`,
-    )
-    .all() as Array<{ value: string }>;
-  return rows.map((row) => row.value);
+export async function listExternalNewsSources(): Promise<string[]> {
+  await connectToDatabase();
+  const rows = await ExternalNewsCacheArticle.aggregate<{ value: string }>([
+    { $match: { sourceName: { $type: "string", $ne: "" } } },
+    { $set: { value: { $trim: { input: "$sourceName" } } } },
+    { $match: { value: { $ne: "" } } },
+    { $group: { _id: "$value" } },
+    { $project: { _id: 0, value: "$_id" } },
+  ]);
+  return rows
+    .map((row) => row.value)
+    .sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }));
 }
 
-export function listExternalNewsKeywords(limit = 16): ExternalNewsKeyword[] {
+export async function listExternalNewsKeywords(
+  limit = 16,
+): Promise<ExternalNewsKeyword[]> {
   const requestedLimit = Number.isFinite(limit) ? Math.trunc(limit) : 16;
   const safeLimit = Math.min(30, Math.max(1, requestedLimit));
-  const rows = getExternalNewsDatabase()
-    .prepare(
-      `SELECT lower(trim(json_each.value)) AS keyword,
-              COUNT(DISTINCT external_articles.articleId) AS articleCount
-       FROM external_articles, json_each(external_articles.keywords)
-       WHERE trim(json_each.value) != ''
-         AND length(trim(json_each.value)) <= 100
-       GROUP BY lower(trim(json_each.value))
-       ORDER BY articleCount DESC, keyword COLLATE NOCASE
-       LIMIT ?`,
-    )
-    .all(safeLimit) as ExternalNewsKeyword[];
-  return rows;
+  await connectToDatabase();
+  return ExternalNewsCacheArticle.aggregate<ExternalNewsKeyword>([
+    { $unwind: "$keywords" },
+    {
+      $set: {
+        keyword: { $toLower: { $trim: { input: "$keywords" } } },
+      },
+    },
+    {
+      $match: {
+        keyword: { $ne: "" },
+        $expr: { $lte: [{ $strLenCP: "$keyword" }, 100] },
+      },
+    },
+    {
+      $group: {
+        _id: "$keyword",
+        articleIds: { $addToSet: "$articleId" },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        keyword: "$_id",
+        articleCount: { $size: "$articleIds" },
+      },
+    },
+    { $sort: { articleCount: -1, keyword: 1 } },
+    { $limit: safeLimit },
+  ]);
 }
 
-export function getExternalNewsStats() {
-  const db = getExternalNewsDatabase();
-  const count = (db.prepare("SELECT COUNT(*) AS total FROM external_articles").get() as { total: number }).total;
-  const meta = (key: string) => getMeta(key);
+export async function getExternalNewsStats() {
+  await connectToDatabase();
+  const count = await ExternalNewsCacheArticle.countDocuments();
+  const [
+    quotaDay,
+    requestCount,
+    lastSuccessfulSync,
+    lastSyncStatus,
+    lastApiError,
+    lastAttemptAt,
+  ] = await Promise.all([
+    getMeta("quota_day"),
+    getMeta("requests_day_count"),
+    getMeta("last_successful_sync"),
+    getMeta("last_sync_status"),
+    getMeta("last_api_error"),
+    getMeta("last_attempt_at"),
+  ]);
   const maximum = getExternalNewsMaxStorage();
   const timezone = getNewsTimezone();
   const todayParts = new Intl.DateTimeFormat("en-US", {
@@ -292,7 +371,7 @@ export function getExternalNewsStats() {
   }).formatToParts(new Date());
   const today = `${todayParts.find((part) => part.type === "year")?.value}-${todayParts.find((part) => part.type === "month")?.value}-${todayParts.find((part) => part.type === "day")?.value}`;
   const requestsToday =
-    meta("quota_day") === today ? Number(meta("requests_day_count") ?? 0) : 0;
+    quotaDay === today ? Number(requestCount ?? 0) : 0;
   const configuredLimit = Number.parseInt(process.env.NEWSDATA_DAILY_LIMIT ?? "", 10);
   const dailyRequestLimit =
     Number.isInteger(configuredLimit) && configuredLimit > 0
@@ -303,24 +382,24 @@ export function getExternalNewsStats() {
     maximumStorage: maximum,
     remainingStorage: Math.max(0, maximum - count),
     storageUsagePercentage: maximum > 0 ? Math.min(100, (count / maximum) * 100) : 0,
-    lastSuccessfulSync: meta("last_successful_sync"),
-    lastSyncStatus: meta("last_sync_status") ?? "never",
-    lastApiError: meta("last_api_error"),
+    lastSuccessfulSync,
+    lastSyncStatus: lastSyncStatus ?? "never",
+    lastApiError,
     todaysApiRequests: requestsToday,
-    quotaDay: meta("quota_day"),
+    quotaDay,
     dailyRequestLimit,
     remainingApiRequests: Math.max(
       0,
       dailyRequestLimit - requestsToday,
     ),
     nextScheduledSync:
-      meta("last_attempt_at") &&
-      new Date(meta("last_attempt_at")!).getTime() +
+      lastAttemptAt &&
+      new Date(lastAttemptAt).getTime() +
         (Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10) || 300) *
           1000 >
         Date.now()
         ? new Date(
-            new Date(meta("last_attempt_at")!).getTime() +
+            new Date(lastAttemptAt).getTime() +
               (Number.parseInt(process.env.NEWSDATA_MIN_FETCH_INTERVAL ?? "", 10) || 300) *
                 1000,
           ).toISOString()

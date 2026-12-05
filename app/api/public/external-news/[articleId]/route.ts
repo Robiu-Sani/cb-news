@@ -11,7 +11,7 @@ export async function GET(
   try {
     const { articleId } = await context.params;
     return Response.json(
-      { article: getExternalNewsArticle(decodeURIComponent(articleId)) },
+      { article: await getExternalNewsArticle(decodeURIComponent(articleId)) },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
